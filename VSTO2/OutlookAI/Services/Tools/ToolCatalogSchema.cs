@@ -333,12 +333,12 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_create_draft"))
                 {
                     arr.Add(BuildToolEntry("outlook_create_draft",
-                        "Create a draft in the Drafts folder. Never sends. "
-                        + "When replying to an existing email, ALWAYS pass its message id in in_reply_to_message_id "
-                        + "(set reply_all=true to reply to all recipients); Outlook automatically preserves the thread, "
+                        "Create a draft in the Drafts folder (יצירת טיוטה / מענה / העברה בתיקיית הטיוטות). Never sends (אינו שולח אוטומטית; לשליחה צור טיוטה שהמשתמש ישלח). "
+                        + "When replying (השב/ענה), ALWAYS pass its message id in in_reply_to_message_id "
+                        + "(set reply_all=true for reply-all / השב לכולם); Outlook automatically preserves the thread, "
                         + "RE: subject, recipients, and quoted original email, so put ONLY your new reply text in body_plaintext "
                         + "(do not copy the quoted thread). "
-                        + "When forwarding an existing email, pass its message id in forward_message_id (and recipients in to/cc); "
+                        + "When forwarding (העבר/העברה), pass its message id in forward_message_id (and recipients in to/cc); "
                         + "Outlook automatically preserves the FW: subject, original message, and all attachments.",
                         new JObject(
                             new JProperty("type", "object"),
@@ -364,7 +364,7 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_mark_as_read"))
                 {
                     arr.Add(BuildToolEntry("outlook_mark_as_read",
-                        "Set or clear the UnRead flag on a message.",
+                        "Set or clear the UnRead flag on a message (סימון הודעה כנקראה / לא נקראה).",
                         new JObject(
                             new JProperty("type", "object"),
                             new JProperty("required", new JArray("message_id","read")),
@@ -377,7 +377,7 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_flag_message"))
                 {
                     arr.Add(BuildToolEntry("outlook_flag_message",
-                        "Set follow-up flag status: none | todo | complete.",
+                        "Set follow-up flag status: none | todo | complete (סימון הודעה בדגל למעקב).",
                         new JObject(
                             new JProperty("type", "object"),
                             new JProperty("required", new JArray("message_id","flag")),
@@ -391,7 +391,7 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_set_category"))
                 {
                     arr.Add(BuildToolEntry("outlook_set_category",
-                        "Replace a message's Categories with the single given value.",
+                        "Replace a message's Categories with the single given value (הגדרת קטגוריה להודעה).",
                         new JObject(
                             new JProperty("type", "object"),
                             new JProperty("required", new JArray("message_id","category")),

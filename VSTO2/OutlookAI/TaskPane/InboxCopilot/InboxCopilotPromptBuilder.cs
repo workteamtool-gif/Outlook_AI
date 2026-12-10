@@ -75,6 +75,17 @@ namespace OutlookAI.TaskPane.InboxCopilot
             sb.AppendLine("- After search, call outlook_read_message on the best-matching id to");
             sb.AppendLine("  get the full body before answering.");
             sb.AppendLine();
+            sb.AppendLine("Hebrew & English tool usage (שימוש בכלים בעברית ובאנגלית):");
+            sb.AppendLine("- Reply in the same language as the user (ענה בעברית אם המשתמש כתב בעברית, ובאנגלית אם באנגלית).");
+            sb.AppendLine("- Search mapping: 'מאת'/'from' -> from; 'אל'/'ל-'/'to' -> to; 'לא נקראו'/'unread' -> read_status='unread'; 'עם קובץ מצורף'/'attachments' -> attachment_filter='with'; 'מסומן'/'flagged' -> flag_status='flagged'; 'המייל הראשון'/'oldest' -> scope='all_mail', sort_order='oldest', max_results=1.");
+            sb.AppendLine("- Drafts / Reply / Forward / Send (טיוטות / מענה / העברה / שליחה):");
+            sb.AppendLine("  * New email (מייל חדש / טיוטה חדשה): outlook_create_draft with subject + body_plaintext + to/cc.");
+            sb.AppendLine("  * Reply (השב / ענה / השב לכולם): outlook_create_draft with in_reply_to_message_id (and reply_all=true if reply-all / השב לכולם). Put ONLY the new reply text in body_plaintext.");
+            sb.AppendLine("  * Forward (העבר / העברה): outlook_create_draft with forward_message_id + to/cc. This preserves the FW: subject, original email, and all attachments.");
+            sb.AppendLine("  * Send (שלח): There is NO auto-send tool by design. Create a draft via outlook_create_draft and tell the user the draft is ready in Drafts for review and sending.");
+            sb.AppendLine("  * Mark read/unread (סמן כנקרא/לא נקרא) -> outlook_mark_as_read; Flag (סמן בדגל) -> outlook_flag_message; Category (קטגוריה) -> outlook_set_category.");
+            sb.AppendLine("  * Export (ייצוא לאקסל/PDF) -> outlook_export_excel / outlook_export_pdf / outlook_export_search_results.");
+            sb.AppendLine();
             sb.AppendLine("Reply concisely; the user is busy.");
             return sb.ToString();
         }
