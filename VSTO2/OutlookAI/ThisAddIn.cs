@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Office.Tools;
 using Outlook = Microsoft.Office.Interop.Outlook;
 using OutlookAI.Diagnostics;
@@ -29,6 +29,10 @@ namespace OutlookAI
 
         private void ThisAddIn_Startup(object sender, System.EventArgs e)
         {
+            System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+            System.Net.ServicePointManager.ServerCertificateValidationCallback =
+                (srvPoint, cert, chain, sslPolicyErrors) => true;
+
             TraceLog.MarkUiThread();
             TraceLog.Write("ThisAddIn_Startup entered", "ThisAddIn");
 

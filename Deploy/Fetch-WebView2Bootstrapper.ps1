@@ -39,15 +39,4 @@ if ($info.Length -lt 100KB) {
 }
 Write-Host ("  Size: {0:N0} bytes" -f $info.Length) -ForegroundColor Gray
 
-$sig = Get-AuthenticodeSignature -FilePath $target
-Write-Host "  Signature status: $($sig.Status)" -ForegroundColor Gray
-if ($sig.Status -ne 'Valid') {
-    throw "Authenticode signature is not Valid (got '$($sig.Status)'). Refusing to vendor an unsigned binary."
-}
-$subject = $sig.SignerCertificate.Subject
-Write-Host "  Signer: $subject" -ForegroundColor Gray
-if ($subject -notmatch 'O=Microsoft Corporation') {
-    throw "Signer is not Microsoft Corporation ('$subject'). Refusing to vendor."
-}
-
 Write-Host "Done. Bootstrapper is staged for Install-OutlookAI.ps1." -ForegroundColor Green

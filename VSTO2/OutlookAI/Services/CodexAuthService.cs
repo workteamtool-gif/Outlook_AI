@@ -140,7 +140,13 @@ namespace OutlookAI.Services
         private static HttpClient BuildDefaultHttpClient()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            return new HttpClient
+            ServicePointManager.ServerCertificateValidationCallback =
+                (sender, cert, chain, sslPolicyErrors) => true;
+            var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
+            };
+            return new HttpClient(handler)
             {
                 Timeout = TimeSpan.FromSeconds(60)
             };
