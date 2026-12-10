@@ -14,19 +14,21 @@ namespace OutlookAI.QuickTools
         public QuickToolsProgressForm(CancellationTokenSource cts)
         {
             _cts = cts;
-            Text = "Clean up images → PDF";
+            Text = "ניקוי תמונות \u2192 PDF";
             Size = new Size(400, 140);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
+            RightToLeft = RightToLeft.Yes;
+            RightToLeftLayout = true;
             BackColor = Color.FromArgb(250, 249, 248);
 
-            _status = new Label { Text = "Reading images…", Location = new Point(20, 20), Size = new Size(350, 24) };
+            _status = new Label { Text = "קורא תמונות…", Location = new Point(20, 20), Size = new Size(350, 24) };
             _cancel = new Button
             {
-                Text = "Cancel",
+                Text = "ביטול",
                 Location = new Point(280, 56),
                 Width = 90,
                 Height = 28,
@@ -62,7 +64,7 @@ namespace OutlookAI.QuickTools
         {
             if (_cts.IsCancellationRequested) return;
             _cancel.Enabled = false;
-            _status.Text = "Cancelling…";
+            _status.Text = "מבטל…";
             _cts.Cancel();
         }
     }

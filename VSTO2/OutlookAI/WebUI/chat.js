@@ -100,8 +100,8 @@
 
   function formatLabel(format) {
     switch (String(format || '').toLowerCase()) {
-      case 'xlsx': return 'Excel Workbook';
-      case 'pdf': return 'PDF Document';
+      case 'xlsx': return 'חוברת עבודה של Excel';
+      case 'pdf': return 'מסמך PDF';
       default: return format ? String(format).toUpperCase() : 'File';
     }
   }
@@ -164,13 +164,13 @@
     card.appendChild(meta);
 
     var actions = elt('div', 'file-card-actions');
-    var open = elt('button', 'file-card-btn', 'Open');
+    var open = elt('button', 'file-card-btn', 'פתח');
     open.type = 'button';
     open.addEventListener('click', function() {
       postFileAction('open_file', filePath);
     });
 
-    var reveal = elt('button', 'file-card-btn', 'Show in folder');
+    var reveal = elt('button', 'file-card-btn', 'הצג בתיקייה');
     reveal.type = 'button';
     reveal.addEventListener('click', function() {
       postFileAction('reveal_in_explorer', filePath);
@@ -327,8 +327,8 @@
   function createExportPdfButton(messageId) {
     var btn = elt('button', 'msg-action msg-action-pdf', 'PDF');
     btn.type = 'button';
-    btn.title = 'Save message as PDF';
-    btn.setAttribute('aria-label', 'Save message as PDF');
+    btn.title = 'שמור הודעה כ-PDF';
+    btn.setAttribute('aria-label', 'שמור הודעה כ-PDF');
     btn.disabled = true;
     btn.dataset.defaultText = btn.textContent;
     btn.addEventListener('click', function() {
@@ -343,7 +343,7 @@
     if (!btn) return;
     btn.disabled = true;
     btn.dataset.exportPending = pending ? '1' : '0';
-    if (pending) btn.textContent = 'Saving...';
+    if (pending) btn.textContent = 'שומר...';
   }
 
   function resetExportButton(messageId) {
@@ -572,7 +572,7 @@
     showError: function(message) {
       var node = elt('div', 'msg msg-assistant msg-error');
       var content = elt('div', 'msg-content');
-      content.textContent = message || 'An error occurred.';
+      content.textContent = message || 'אירעה שגיאה.';
       node.appendChild(content);
       $messages.appendChild(node);
       scrollToBottom();
@@ -625,7 +625,7 @@
       // Disambiguate by checking for ctx.folder.
       if (ctx.folder !== undefined) {
         var unread = (ctx.unread_count != null) ? (' (' + ctx.unread_count + ' unread)') : '';
-        $ctxSubject.textContent = 'In: ' + ctx.folder + unread;
+        $ctxSubject.textContent = 'בתיקייה: ' + ctx.folder + unread;
         if (ctx.selection && ctx.selection.count > 0) {
           if (ctx.selection.count === 1) {
             $ctxRecipients.textContent = 'Selected: ' + (ctx.selection.subject || '') +

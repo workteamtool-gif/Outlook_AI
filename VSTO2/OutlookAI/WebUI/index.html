@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="he" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -10,7 +10,7 @@
 <body class="theme-light">
   <div id="app">
     <div id="contextStrip" class="context-strip">
-      <div class="context-line context-subject" id="ctxSubject">No subject</div>
+      <div class="context-line context-subject" id="ctxSubject">ללא נושא</div>
       <div class="context-line context-recipients" id="ctxRecipients"></div>
       <div class="context-line context-thread" id="ctxThread"></div>
     </div>
@@ -24,20 +24,20 @@
       <textarea id="composerInput"
                 class="composer-input"
                 rows="2"
-                placeholder="Ask about this email, or this thread..."
-                aria-label="Chat input"></textarea>
+                placeholder="שאל על מייל זה או על השרשור..."
+                aria-label="קלט צ'אט"></textarea>
       <div class="composer-controls">
         <select id="reasoningSelect"
                 class="reasoning-select"
-                aria-label="Reasoning effort">
+                aria-label="רמת חשיבה">
           <!-- Populated by C# via outlookai.setReasoningOptions() once
                the WebView is ready and Config.Model is known. -->
-          <option value="">(from Settings)</option>
+          <option value="">(מההגדרות)</option>
         </select>
-        <button id="btnSend" class="btn btn-primary" type="button">Send</button>
-        <button id="btnStop" class="btn btn-secondary" type="button" hidden>Stop</button>
-        <button id="btnClear" class="btn btn-ghost" type="button" title="Clear conversation">Clear</button>
-        <button id="btnCopy" class="btn btn-ghost" type="button" title="Copy conversation to clipboard">Copy</button>
+        <button id="btnSend" class="btn btn-primary" type="button">שלח</button>
+        <button id="btnStop" class="btn btn-secondary" type="button" hidden>עצור</button>
+        <button id="btnClear" class="btn btn-ghost" type="button" title="נקה שיחה">נקה</button>
+        <button id="btnCopy" class="btn btn-ghost" type="button" title="העתק שיחה ללוח">העתק</button>
       </div>
     </div>
   </div>

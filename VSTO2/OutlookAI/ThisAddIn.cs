@@ -194,7 +194,7 @@ namespace OutlookAI
             TraceLog.Write("Creating new AITaskPane for Inspector", "ThisAddIn");
             var taskPaneControl = new AITaskPane();
             taskPaneControl.Bind(inspector);
-            var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
+            var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "עוזר AI", inspector);
             customTaskPane.Width = 340;
             customTaskPane.Visible = true;
             TraceLog.Write("Inspector CustomTaskPane.Visible = true", "ThisAddIn");
@@ -218,7 +218,7 @@ namespace OutlookAI
             TraceLog.Write("Creating new InboxCopilotPane for Explorer", "ThisAddIn");
             var paneControl = new InboxCopilotPane();
             paneControl.Bind(explorer);
-            var ctp = this.CustomTaskPanes.Add(paneControl, "AI Assistant", explorer);
+            var ctp = this.CustomTaskPanes.Add(paneControl, "עוזר AI", explorer);
             ctp.Width = 340;
             ctp.Visible = true;
             TraceLog.Write("Explorer CustomTaskPane.Visible = true", "ThisAddIn");
@@ -301,7 +301,7 @@ namespace OutlookAI
             TraceLog.Write("Creating new InboxReportsPane for Explorer", "ThisAddIn");
             var paneControl = new OutlookAI.TaskPane.InboxReports.InboxReportsPane();
             paneControl.Bind(explorer);
-            var ctp = this.CustomTaskPanes.Add(paneControl, "Inbox Reports", explorer);
+            var ctp = this.CustomTaskPanes.Add(paneControl, "דוחות תיבה", explorer);
             ctp.Width = 340;
             ctp.Visible = true;
             TraceLog.Write("Reports CustomTaskPane.Visible = true", "ThisAddIn");

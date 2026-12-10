@@ -27,18 +27,18 @@ namespace OutlookAI.TaskPane.InboxCopilot
             {
                 new QuickActionChip
                 {
-                    Label = "What needs my attention?",
-                    Prompt = "Look at my inbox and tell me what needs attention. Prioritize by recency, importance, and sender. Be concise.",
+                    Label = "מה דורש תשומת לב?",
+                    Prompt = "בדוק את תיבת הדואר הנכנס וספר לי מה דורש תשומת לב. תעדף לפי עדכניות, חשיבות ושולח. היה תמציתי.",
                 },
                 new QuickActionChip
                 {
-                    Label = "Summarize unread",
-                    Prompt = "Summarize all my unread messages. Group by sender or topic. Be concise.",
+                    Label = "סכם שלא נקראו",
+                    Prompt = "סכם את כל ההודעות שלא נקראו. קבץ לפי שולח או נושא. היה תמציתי.",
                 },
                 new QuickActionChip
                 {
-                    Label = "Today's emails",
-                    Prompt = "Show me everything I received today, grouped by sender. Highlight anything that looks urgent.",
+                    Label = "מיילים מהיום",
+                    Prompt = "הצג לי את כל מה שקיבלתי היום, מקובץ לפי שולח. הדגש כל דבר שנראה דחוף.",
                 },
             };
 
@@ -46,26 +46,26 @@ namespace OutlookAI.TaskPane.InboxCopilot
             {
                 list.Add(new QuickActionChip
                 {
-                    Label = "Summarize this thread",
-                    Prompt = "Summarize the selected message and the rest of its conversation thread.",
+                    Label = "סכם שרשור זה",
+                    Prompt = "סכם את ההודעה הנבחרת ואת שאר שרשור השיחה שלה.",
                 });
                 list.Add(new QuickActionChip
                 {
-                    Label = "Draft a reply",
-                    Prompt = "Draft a reply to the selected message. Match the tone of the sender.",
+                    Label = "נסח תשובה",
+                    Prompt = "נסח טיוטת תשובה להודעה הנבחרת. התאם את הטון לשולח.",
                 });
             }
             else if (selectionCount >= 2)
             {
                 list.Add(new QuickActionChip
                 {
-                    Label = "Summarize all selected",
-                    Prompt = "Summarize all the selected messages.",
+                    Label = "סכם נבחרים",
+                    Prompt = "סכם את כל ההודעות הנבחרות.",
                 });
                 list.Add(new QuickActionChip
                 {
-                    Label = "Triage selected",
-                    Prompt = "Triage the selected messages -- which need action, which can be archived, which can be marked read?",
+                    Label = "מיין נבחרים",
+                    Prompt = "מיין את ההודעות הנבחרות — אילו דורשות פעולה, אילו ניתן להעביר לארכיון, ואילו ניתן לסמן כנקראו?",
                 });
             }
 

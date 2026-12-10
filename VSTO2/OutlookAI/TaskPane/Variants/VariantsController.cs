@@ -66,11 +66,12 @@ namespace OutlookAI.TaskPane.Variants
         {
             _host.Controls.Clear();
             _host.SuspendLayout();
+            _host.RightToLeft = RightToLeft.Yes;
 
             // Composer row: intent input + count + reasoning + Generate.
             var lblIntent = new Label
             {
-                Text = "Drafting intent:",
+                Text = "מטרת הניסוח:",
                 Font = new Font("Segoe UI", 9F),
                 Location = new Point(8, 8),
                 AutoSize = true
@@ -86,11 +87,11 @@ namespace OutlookAI.TaskPane.Variants
             };
             var intentTip = new ToolTip();
             intentTip.SetToolTip(_txtIntent,
-                "What do you want to say? (e.g. 'decline politely but leave the door open for Q3')");
+                "מה ברצונך לכתוב? (לדוגמה: 'לסרב בנימוס אך להשאיר פתח לרבעון הבא')");
 
             var lblCount = new Label
             {
-                Text = "Count:",
+                Text = "כמות:",
                 Location = new Point(8, 86),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F)
@@ -106,7 +107,7 @@ namespace OutlookAI.TaskPane.Variants
 
             var lblReasoning = new Label
             {
-                Text = "Effort:",
+                Text = "חשיבה:",
                 Location = new Point(112, 86),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F)
@@ -125,32 +126,41 @@ namespace OutlookAI.TaskPane.Variants
 
             _btnGenerate = new Button
             {
-                Text = "Generate",
+                Text = "צור חלופות",
                 Location = new Point(228, 84),
                 Width = 70,
                 Height = 24,
-                Font = new Font("Segoe UI", 9F)
+                Font = new Font("Segoe UI", 9F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false
             };
             _btnGenerate.Click += OnGenerateClick;
 
             _btnRegenerateAll = new Button
             {
-                Text = "Regenerate all",
+                Text = "צור הכל מחדש",
                 Location = new Point(8, 114),
                 Width = 110,
                 Height = 22,
                 Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false,
                 Enabled = false
             };
             _btnRegenerateAll.Click += (s, e) => _ = GenerateAsync(replace: true);
 
             _btnCancel = new Button
             {
-                Text = "Cancel",
+                Text = "ביטול",
                 Location = new Point(228, 114),
                 Width = 70,
                 Height = 22,
                 Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false,
                 Visible = false
             };
             _btnCancel.Click += (s, e) => { try { _activeCts?.Cancel(); } catch { } };
@@ -359,13 +369,13 @@ namespace OutlookAI.TaskPane.Variants
                 }
 
                 RenderCards();
-                SetStatus("Done. " + _store.Count + " variant(s) ready.", false);
+                SetStatus("הסתיים. " + _store.Count + " חלופות מוכנות.", false);
                 _btnRegenerateAll.Enabled = true;
             }
             catch (Exception ex)
             {
                 TraceLog.Write("FinalizeGeneration EXCEPTION: " + ex, "Variants");
-                SetStatus("Error: " + ex.Message, true);
+                SetStatus("שגיאה: " + ex.Message, true);
             }
             finally
             {
@@ -411,7 +421,7 @@ namespace OutlookAI.TaskPane.Variants
 
             var lblChars = new Label
             {
-                Text = (variant.Body ?? "").Length + " chars",
+                Text = (variant.Body ?? "").Length + " תווים",
                 Location = new Point(180, 6),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8F),
@@ -430,49 +440,58 @@ namespace OutlookAI.TaskPane.Variants
 
             var btnInsert = new Button
             {
-                Text = "Insert",
+                Text = "הוסף",
                 Location = new Point(6, 95),
                 Width = 60,
                 Height = 22,
-                Font = new Font("Segoe UI", 8F)
+                Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false
             };
             btnInsert.Click += (s, e) =>
             {
                 if (_insertCallback?.Invoke(variant.Body ?? "") ?? false)
                 {
-                    SetStatus("Inserted variant: " + variant.Tone, false);
+                    SetStatus("החלופה הוספה: " + variant.Tone, false);
                 }
             };
 
             var btnReplace = new Button
             {
-                Text = "Replace",
+                Text = "החלף",
                 Location = new Point(70, 95),
                 Width = 60,
                 Height = 22,
-                Font = new Font("Segoe UI", 8F)
+                Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false
             };
             btnReplace.Click += (s, e) =>
             {
                 if (_replaceCallback?.Invoke(variant.Body ?? "") ?? false)
                 {
-                    SetStatus("Replaced body with variant: " + variant.Tone, false);
+                    SetStatus("הגוף הוחלף בחלופה: " + variant.Tone, false);
                 }
             };
 
             var btnRegen = new Button
             {
-                Text = "Regenerate",
+                Text = "צור מחדש",
                 Location = new Point(134, 95),
                 Width = 80,
                 Height = 22,
-                Font = new Font("Segoe UI", 8F)
+                Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false
             };
             btnRegen.Click += (s, e) => _ = GenerateAsync(replace: false, singleVariantTone: variant.Tone);
 
             var lblRationale = new Label
             {
-                Text = string.IsNullOrEmpty(variant.Rationale) ? "" : ("Rationale: " + variant.Rationale),
+                Text = string.IsNullOrEmpty(variant.Rationale) ? "" : ("נימוק: " + variant.Rationale),
                 Location = new Point(6, 122),
                 Size = new Size(263, 22),
                 Font = new Font("Segoe UI", 7.5F, FontStyle.Italic),

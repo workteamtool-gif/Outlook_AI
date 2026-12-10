@@ -25,7 +25,7 @@ namespace OutlookAI.Tests.Services.Updates
         public void SettingsForm_HasUpdatesGroupBoxWithExpectedControls()
         {
             var src = SettingsFormSource;
-            Assert.Contains("\"Updates\"", src);                       // GroupBox text
+            Assert.Contains("\"עדכונים\"", src);                       // GroupBox text
             Assert.Contains("_lblCurrentVersion", src);
             Assert.Contains("_lblLatestVersion", src);
             Assert.Contains("_lblLastChecked", src);
@@ -50,7 +50,7 @@ namespace OutlookAI.Tests.Services.Updates
             var src = SettingsFormSource;
             // Pin the operative copy so a future edit can't remove the
             // "all users" warning without breaking this test.
-            Assert.Contains("close Outlook for ALL users", src);
+            Assert.Contains("תסגור את Outlook עבור כל המשתמשים", src);
             Assert.Contains("MessageBoxButtons.OKCancel", src);
         }
 

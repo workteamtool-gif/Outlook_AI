@@ -60,6 +60,8 @@ namespace OutlookAI.QuickTools
             Size = new Size(960, 680);
             MinimumSize = new Size(760, 520);
             StartPosition = FormStartPosition.CenterParent;
+            RightToLeft = RightToLeft.Yes;
+            RightToLeftLayout = true;
             BackColor = Color.FromArgb(250, 249, 248);
             ShowInTaskbar = false;
             MinimizeBox = false;
@@ -81,20 +83,20 @@ namespace OutlookAI.QuickTools
             _preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(64, 64, 64) };
 
             var pageControls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(6), WrapContents = false };
-            _up = MakeButton("Move up", 80);
-            _down = MakeButton("Move down", 90);
-            _rotateLeft = MakeButton("Rotate left", 90);
-            _rotateRight = MakeButton("Rotate right", 95);
-            _cleaned = new RadioButton { Text = "Cleaned", AutoSize = true, Checked = true, Margin = new Padding(16, 8, 0, 0) };
-            _original = new RadioButton { Text = "Original", AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
-            var colorLabel = new Label { Text = "Color:", AutoSize = true, Margin = new Padding(16, 10, 0, 0) };
+            _up = MakeButton("הזז למעלה", 80);
+            _down = MakeButton("הזז למטה", 90);
+            _rotateLeft = MakeButton("סובב שמאלה", 90);
+            _rotateRight = MakeButton("סובב ימינה", 95);
+            _cleaned = new RadioButton { Text = "מנוקה", AutoSize = true, Checked = true, Margin = new Padding(16, 8, 0, 0) };
+            _original = new RadioButton { Text = "מקור", AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
+            var colorLabel = new Label { Text = "צבע:", AutoSize = true, Margin = new Padding(16, 10, 0, 0) };
             _color = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = new Padding(4, 6, 0, 0) };
-            _color.Items.AddRange(new object[] { "Auto", "Color", "Grayscale" });
+            _color.Items.AddRange(new object[] { "אוטומטי", "צבע", "גווני אפור" });
             pageControls.Controls.AddRange(new Control[] { _up, _down, _rotateLeft, _rotateRight, _cleaned, _original, colorLabel, _color });
 
             var dialogButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(6), FlowDirection = FlowDirection.RightToLeft };
-            _savePdf = MakeButton("Save PDF\u2026", 110);
-            _cancel = MakeButton("Cancel", 90);
+            _savePdf = MakeButton("שמור PDF\u2026", 110);
+            _cancel = MakeButton("ביטול", 90);
             dialogButtons.Controls.AddRange(new Control[] { _savePdf, _cancel });
 
             Controls.Add(_preview);

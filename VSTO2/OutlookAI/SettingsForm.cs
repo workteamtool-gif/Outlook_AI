@@ -158,12 +158,14 @@ namespace OutlookAI
         {
             _auth = auth;
 
-            Text = "OutlookAI Settings";
+            Text = "הגדרות OutlookAI";
             Size = new Size(460, 620);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
+            RightToLeft = RightToLeft.Yes;
+            RightToLeftLayout = true;
             BackColor = Color.FromArgb(250, 249, 248);
 
             BuildLoginUi();
@@ -180,7 +182,7 @@ namespace OutlookAI
         {
             var lblPassword = new Label
             {
-                Text = "Admin Password:",
+                Text = "סיסמת מנהל:",
                 Location = new Point(20, 20),
                 AutoSize = true
             };
@@ -194,7 +196,7 @@ namespace OutlookAI
 
             var btnLogin = new Button
             {
-                Text = "Login",
+                Text = "כניסה",
                 Location = new Point(320, 75),
                 Width = 80
             };
@@ -223,7 +225,7 @@ namespace OutlookAI
 
             var grpAccount = new GroupBox
             {
-                Text = "ChatGPT Account",
+                Text = "חשבון ChatGPT",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(20, 10),
                 Size = new Size(380, 120)
@@ -234,12 +236,12 @@ namespace OutlookAI
                 Location = new Point(15, 25),
                 Size = new Size(350, 40),
                 Font = new Font("Segoe UI", 9F),
-                Text = "Status: ..."
+                Text = "סטטוס: ..."
             };
 
             _btnSignIn = new Button
             {
-                Text = "Sign In",
+                Text = "התחבר",
                 Location = new Point(15, 75),
                 Width = 100
             };
@@ -247,7 +249,7 @@ namespace OutlookAI
 
             _btnSignOut = new Button
             {
-                Text = "Sign Out",
+                Text = "התנתק",
                 Location = new Point(125, 75),
                 Width = 100
             };
@@ -255,7 +257,7 @@ namespace OutlookAI
 
             _btnRefresh = new Button
             {
-                Text = "Refresh",
+                Text = "רענן",
                 Location = new Point(235, 75),
                 Width = 100
             };
@@ -268,7 +270,7 @@ namespace OutlookAI
 
             _lblNewPassword = new Label
             {
-                Text = "New Admin Password (leave blank to keep):",
+                Text = "סיסמת מנהל חדשה (השאר ריק לשמירה):",
                 Location = new Point(20, 145),
                 AutoSize = true
             };
@@ -282,7 +284,7 @@ namespace OutlookAI
 
             _btnSavePassword = new Button
             {
-                Text = "Save Password",
+                Text = "שמור סיסמה",
                 Location = new Point(280, 163),
                 Width = 120
             };
@@ -303,7 +305,7 @@ namespace OutlookAI
         {
             var grpAi = new GroupBox
             {
-                Text = "AI Behavior",
+                Text = "התנהגות AI",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(20, 200),
                 Size = new Size(400, 418)
@@ -311,7 +313,7 @@ namespace OutlookAI
 
             var lblProvider = new Label
             {
-                Text = "Provider:",
+                Text = "ספק:",
                 Location = new Point(15, 22),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -324,7 +326,7 @@ namespace OutlookAI
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
             };
             _cmbProvider.Items.Add("ChatGPT (OAuth)");
-            _cmbProvider.Items.Add("Custom (OpenAI-compatible)");
+            _cmbProvider.Items.Add("מותאם אישית (תואם OpenAI)");
             _cmbProvider.SelectedIndexChanged += (s, e) => UpdateProviderVisibility();
 
             // ChatGPT model panel
@@ -337,7 +339,7 @@ namespace OutlookAI
             // Model dropdown + catalog refresh
             var lblModel = new Label
             {
-                Text = "Model:",
+                Text = "מודל:",
                 Location = new Point(0, 4),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -353,7 +355,7 @@ namespace OutlookAI
 
             _btnUpdateModels = new Button
             {
-                Text = "Update Models",
+                Text = "עדכן מודלים",
                 Location = new Point(257, 23),
                 Size = new Size(113, 25),
                 ForeColor = Color.Black,
@@ -403,7 +405,7 @@ namespace OutlookAI
 
             var lblBaseUrl = new Label
             {
-                Text = "Base URL (e.g. https://api.openai.com/v1):",
+                Text = "כתובת בסיס (למשל https://api.openai.com/v1):",
                 Location = new Point(0, 2),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -417,7 +419,7 @@ namespace OutlookAI
 
             var lblApiKey = new Label
             {
-                Text = "API Key (optional for local servers):",
+                Text = "מפתח API (אופציונלי לשרת מקומי):",
                 Location = new Point(0, 46),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -432,7 +434,7 @@ namespace OutlookAI
 
             var lblCustomModel = new Label
             {
-                Text = "Model:",
+                Text = "מודל:",
                 Location = new Point(0, 90),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -446,7 +448,7 @@ namespace OutlookAI
             };
             _btnFetchCustomModels = new Button
             {
-                Text = "Fetch Models",
+                Text = "משוך מודלים",
                 Location = new Point(257, 107),
                 Size = new Size(113, 25),
                 ForeColor = Color.Black,
@@ -475,7 +477,7 @@ namespace OutlookAI
             // Reasoning effort dropdown (re-filters when model changes)
             var lblReasoning = new Label
             {
-                Text = "Reasoning effort:",
+                Text = "רמת חשיבה:",
                 Location = new Point(15, 224),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -493,7 +495,7 @@ namespace OutlookAI
             // Write-tools checklist
             var lblWriteTools = new Label
             {
-                Text = "Allowed write tools:",
+                Text = "כלי כתיבה מותרים:",
                 Location = new Point(15, 277),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -514,7 +516,7 @@ namespace OutlookAI
             // Save button + saved indicator
             _btnSaveAiSettings = new Button
             {
-                Text = "Save AI Settings",
+                Text = "שמור הגדרות AI",
                 Location = new Point(265, 385),
                 Width = 120
             };
@@ -527,7 +529,7 @@ namespace OutlookAI
                 ForeColor = Color.DarkGreen,
                 Font = new Font("Segoe UI", 8F, FontStyle.Italic),
                 Visible = false,
-                Text = "Saved for all users on this machine."
+                Text = "נשמר עבור כל המשתמשים במחשב זה."
             };
 
             grpAi.Controls.AddRange(new Control[]
@@ -1138,25 +1140,25 @@ namespace OutlookAI
             // separation; the panel scrolls if the form is short.
             _grpUpdates = new GroupBox
             {
-                Text = "Updates",
+                Text = "עדכונים",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(20, 630),
                 Size = new Size(400, 180),
                 ForeColor = Color.Black,
             };
 
-            _lblCurrentVersionCaption = new Label { Text = "Current:",      Location = new Point(12, 24), AutoSize = true, ForeColor = Color.Black };
+            _lblCurrentVersionCaption = new Label { Text = "נוכחית:",       Location = new Point(12, 24), AutoSize = true, ForeColor = Color.Black };
             _lblCurrentVersion        = new Label { Text = "—",             Location = new Point(96, 24), AutoSize = true, ForeColor = Color.Black };
 
-            _lblLatestVersionCaption  = new Label { Text = "Latest:",       Location = new Point(12, 48), AutoSize = true, ForeColor = Color.Black };
+            _lblLatestVersionCaption  = new Label { Text = "אחרונה:",       Location = new Point(12, 48), AutoSize = true, ForeColor = Color.Black };
             _lblLatestVersion         = new Label { Text = "—",             Location = new Point(96, 48), AutoSize = true, ForeColor = Color.Black };
 
-            _lblLastCheckedCaption    = new Label { Text = "Last checked:", Location = new Point(12, 72), AutoSize = true, ForeColor = Color.Black };
+            _lblLastCheckedCaption    = new Label { Text = "בדיקה אחרונה:", Location = new Point(12, 72), AutoSize = true, ForeColor = Color.Black };
             _lblLastChecked           = new Label { Text = "—",             Location = new Point(96, 72), AutoSize = true, ForeColor = Color.Black };
 
             _btnCheckNow = new Button
             {
-                Text = "Check Now",
+                Text = "בדוק עכשיו",
                 Location = new Point(12, 100),
                 Size = new Size(110, 28),
                 ForeColor = Color.Black,
@@ -1167,7 +1169,7 @@ namespace OutlookAI
 
             _btnInstallUpdate = new Button
             {
-                Text = "Install Update",
+                Text = "התקן עדכון",
                 Location = new Point(130, 100),
                 Size = new Size(130, 28),
                 ForeColor = Color.Black,
@@ -1279,13 +1281,13 @@ namespace OutlookAI
 
             var confirm = MessageBox.Show(
                 text:
-                    "Install OutlookAI " + _latestRelease.Tag + ".\n\n" +
-                    "This will:\n" +
-                    "  • close Outlook for ALL users currently on this server\n" +
-                    "  • run the OutlookAI installer with administrator privileges\n" +
-                    "  • leave Outlook closed when finished — everyone reopens manually\n\n" +
-                    "Have you given users a heads-up?",
-                caption: "Install Update",
+                    "התקן את OutlookAI " + _latestRelease.Tag + ".\n\n" +
+                    "פעולה זו:\n" +
+                    "  • תסגור את Outlook עבור כל המשתמשים בשרת זה\n" +
+                    "  • תפעיל את מתקין OutlookAI בהרשאות מנהל\n" +
+                    "  • תשאיר את Outlook סגור בסיום — כל משתמש יפתח מחדש ידנית\n\n" +
+                    "האם עדכנת את המשתמשים מראש?",
+                caption: "התקן עדכון",
                 buttons: MessageBoxButtons.OKCancel,
                 icon: MessageBoxIcon.Warning,
                 defaultButton: MessageBoxDefaultButton.Button2);
@@ -1391,7 +1393,7 @@ namespace OutlookAI
             }
             else
             {
-                _lblError.Text = "Invalid password";
+                _lblError.Text = "סיסמה שגויה";
                 _lblError.Visible = true;
             }
         }
@@ -1430,8 +1432,8 @@ namespace OutlookAI
         {
             var isDefault = Config.AdminPassword == Config.DefaultAdminPassword;
             _lblNewPassword.Text = isDefault
-                ? "New Admin Password (still the default \"admin\": change it):"
-                : "New Admin Password (leave blank to keep):";
+                ? "סיסמת מנהל חדשה (עדיין ברירת המחדל \"admin\" — מומלץ לשנות):"
+                : "סיסמת מנהל חדשה (השאר ריק לשמירה):";
             _lblNewPassword.ForeColor = isDefault ? Color.DarkRed : SystemColors.ControlText;
         }
 
@@ -1538,15 +1540,15 @@ namespace OutlookAI
             {
                 case AuthState.Authenticated:
                     _lblAccountStatus.ForeColor = Color.DarkGreen;
-                    _lblAccountStatus.Text = "Signed in as " + (string.IsNullOrEmpty(status.Email) ? "(unknown email)" : status.Email);
+                    _lblAccountStatus.Text = "מחובר כ-" + (string.IsNullOrEmpty(status.Email) ? "(אימייל לא ידוע)" : status.Email);
                     break;
                 case AuthState.Error:
                     _lblAccountStatus.ForeColor = Color.DarkRed;
-                    _lblAccountStatus.Text = "Auth error: " + status.Message;
+                    _lblAccountStatus.Text = "שגיאת אימות: " + status.Message;
                     break;
                 default:
                     _lblAccountStatus.ForeColor = Color.DarkSlateGray;
-                    _lblAccountStatus.Text = string.IsNullOrEmpty(status.Message) ? "Not signed in" : status.Message;
+                    _lblAccountStatus.Text = string.IsNullOrEmpty(status.Message) ? "לא מחובר" : status.Message;
                     break;
             }
 

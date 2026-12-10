@@ -1,21 +1,21 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Ribbon_Load">
 	<ribbon>
 		<tabs>
 			<!-- Phase 2: compose-window ribbon button. -->
 			<tab idMso="TabNewMailMessage">
-				<group id="AIAssistantGroup" label="AI Assistant" insertAfterMso="GroupClipboard">
+				<group id="AIAssistantGroup" label="עוזר AI" insertAfterMso="GroupClipboard">
 					<button id="btnAIAssistant"
-							label="AI Assistant"
+							label="עוזר AI"
 							size="large"
 							onAction="OnAIAssistantClick"
-							supertip="Open the AI Writing Assistant to help proofread, revise, and write emails."
+							supertip="פתח את עוזר הכתיבה AI כדי לבצע הגהה, לשפר ניסוח ולכתוב הודעות דוא&quot;ל."
 							imageMso="SmartArtChangeColorsGallery" />
 					<button id="btnSettings"
-							label="Settings"
+							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="Open OutlookAI Settings (admin password): ChatGPT sign-in, model, reasoning effort, write tools and updates."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 				</group>
 			</tab>
@@ -23,57 +23,57 @@
 			     handler; ThisAddIn.ShowTaskPane context-routes based on
 			     Application.ActiveWindow(). -->
 			<tab idMso="TabMail">
-				<group id="AIAssistantExplorerGroup" label="AI Assistant" insertAfterMso="GroupMailMove">
+				<group id="AIAssistantExplorerGroup" label="עוזר AI" insertAfterMso="GroupMailMove">
 					<button id="btnAIAssistantExplorer"
-							label="AI Assistant"
+							label="עוזר AI"
 							size="large"
 							onAction="OnAIAssistantClick"
-							supertip="Open the AI Assistant to chat with your mailbox - summarize, search, and act on messages."
+							supertip="פתח את עוזר ה-AI כדי לשוחח עם תיבת הדואר שלך — סיכום, חיפוש וביצוע פעולות בהודעות."
 							imageMso="SmartArtChangeColorsGallery" />
 					<button id="btnReports"
-							label="Reports"
+							label="דוחות"
 							size="large"
 							onAction="OnReportsClick"
-							supertip="Open the Inbox Reports pane to generate digests, action items, conversation summaries, and stats."
+							supertip="פתח את חלונית דוחות התיבה ליצירת תקצירים, משימות, סיכומי שיחות וסטטיסטיקות."
 							imageMso="PivotTableInsert" />
 					<button id="btnSettingsExplorer"
-							label="Settings"
+							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="Open OutlookAI Settings (admin password): ChatGPT sign-in, model, reasoning effort, write tools and updates."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 					<menu id="mnuQuickToolsExplorer"
-						  label="Quick Tools"
+						  label="כלים מהירים"
 						  size="large"
 						  imageMso="ControlToolboxOutlook"
-						  supertip="Quick tools for the selected email.">
+						  supertip="כלים מהירים עבור ההודעה הנבחרת.">
 						<button id="btnImagesToPdfExplorer"
-								label="Clean up images &#x2192; PDF"
+								label="ניקוי תמונות &#x2192; PDF"
 								imageMso="PictureCrop"
 								onAction="OnImagesToPdfClick"
-								supertip="Straighten, crop and clean up the images in the selected email, review them, and save them as one PDF." />
+								supertip="יישור, חיתוך וניקוי תמונות מהמייל הנבחר, תצוגה מקדימה ושמירה כקובץ PDF אחד." />
 					</menu>
 				</group>
 			</tab>
 			<!-- Opened email (read inspector): Quick Tools and Settings. -->
 			<tab idMso="TabReadMessage">
-				<group id="AIAssistantReadGroup" label="AI Assistant">
+				<group id="AIAssistantReadGroup" label="עוזר AI">
 					<menu id="mnuQuickToolsRead"
-						  label="Quick Tools"
+						  label="כלים מהירים"
 						  size="large"
 						  imageMso="ControlToolboxOutlook"
-						  supertip="Quick tools for this email.">
+						  supertip="כלים מהירים עבור הודעה זו.">
 						<button id="btnImagesToPdfRead"
-								label="Clean up images &#x2192; PDF"
+								label="ניקוי תמונות &#x2192; PDF"
 								imageMso="PictureCrop"
 								onAction="OnImagesToPdfClick"
-								supertip="Straighten, crop and clean up the images in this email, review them, and save them as one PDF." />
+								supertip="יישור, חיתוך וניקוי תמונות ממייל זה, תצוגה מקדימה ושמירה כקובץ PDF אחד." />
 					</menu>
 					<button id="btnSettingsRead"
-							label="Settings"
+							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="Open OutlookAI Settings (admin password): ChatGPT sign-in, model, reasoning effort, write tools and updates."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 				</group>
 			</tab>

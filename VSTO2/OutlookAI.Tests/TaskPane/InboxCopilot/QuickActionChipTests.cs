@@ -10,9 +10,9 @@ namespace OutlookAI.Tests.TaskPane.InboxCopilot
         {
             var chips = QuickActionChip.ComputeChipsForSelectionCount(0);
             Assert.Equal(3, chips.Count);
-            Assert.Contains(chips, c => c.Label == "What needs my attention?");
-            Assert.Contains(chips, c => c.Label == "Summarize unread");
-            Assert.Contains(chips, c => c.Label == "Today's emails");
+            Assert.Contains(chips, c => c.Label == "מה דורש תשומת לב?");
+            Assert.Contains(chips, c => c.Label == "סכם שלא נקראו");
+            Assert.Contains(chips, c => c.Label == "מיילים מהיום");
         }
 
         [Fact]
@@ -20,10 +20,10 @@ namespace OutlookAI.Tests.TaskPane.InboxCopilot
         {
             var chips = QuickActionChip.ComputeChipsForSelectionCount(1);
             Assert.Equal(5, chips.Count);
-            Assert.Contains(chips, c => c.Label == "Summarize this thread");
-            Assert.Contains(chips, c => c.Label == "Draft a reply");
+            Assert.Contains(chips, c => c.Label == "סכם שרשור זה");
+            Assert.Contains(chips, c => c.Label == "נסח תשובה");
             // Static three still present:
-            Assert.Contains(chips, c => c.Label == "Today's emails");
+            Assert.Contains(chips, c => c.Label == "מיילים מהיום");
         }
 
         [Fact]
@@ -31,11 +31,11 @@ namespace OutlookAI.Tests.TaskPane.InboxCopilot
         {
             var chips = QuickActionChip.ComputeChipsForSelectionCount(3);
             Assert.Equal(5, chips.Count);
-            Assert.Contains(chips, c => c.Label == "Summarize all selected");
-            Assert.Contains(chips, c => c.Label == "Triage selected");
-            Assert.Contains(chips, c => c.Label == "What needs my attention?");
-            Assert.DoesNotContain(chips, c => c.Label == "Summarize this thread");
-            Assert.DoesNotContain(chips, c => c.Label == "Draft a reply");
+            Assert.Contains(chips, c => c.Label == "סכם נבחרים");
+            Assert.Contains(chips, c => c.Label == "מיין נבחרים");
+            Assert.Contains(chips, c => c.Label == "מה דורש תשומת לב?");
+            Assert.DoesNotContain(chips, c => c.Label == "סכם שרשור זה");
+            Assert.DoesNotContain(chips, c => c.Label == "נסח תשובה");
         }
 
         [Fact]

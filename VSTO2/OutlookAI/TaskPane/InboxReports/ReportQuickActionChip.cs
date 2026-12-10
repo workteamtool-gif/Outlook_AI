@@ -19,28 +19,28 @@ namespace OutlookAI.TaskPane.InboxReports
             return new[]
             {
                 new ReportQuickActionChip {
-                    Label = "\uD83D\uDCC5 This week's digest",
-                    TemplateText = "Summarize what came into my Inbox over the past 7 days. Group by sender or topic. Highlight urgent items and emails I'm directly addressed in.",
+                    Label = "\uD83D\uDCC5 סיכום שבועי",
+                    TemplateText = "סכם את מה שהגיע לתיבת הדואר הנכנס ב-7 הימים האחרונים. קבץ לפי שולח או נושא. הדגש פריטים דחופים ומיילים שממוענים אליי ישירות.",
                 },
                 new ReportQuickActionChip {
-                    Label = "\uD83D\uDCAC Conversation summary",
-                    TemplateText = "Summarize my recent email conversations with [name or email]. Show the chronological flow and key decisions/topics.",
+                    Label = "\uD83D\uDCAC סיכום שיחה",
+                    TemplateText = "סכם את שיחות הדוא\"ל האחרונות שלי עם [שם או כתובת מייל]. הצג רצף כרונולוגי והחלטות/נושאים מרכזיים.",
                 },
                 new ReportQuickActionChip {
-                    Label = "\u2713 Action items",
-                    TemplateText = "Find action items I need to do based on emails from the past 7 days. Read the relevant messages, extract TODOs/deadlines/asks. Group by who's waiting on what.",
+                    Label = "\u2713 משימות לביצוע",
+                    TemplateText = "מצא משימות שעליי לבצע מתוך מיילים ב-7 הימים האחרונים. קרא את ההודעות הרלוונטיות, חלץ משימות/דדליינים/בקשות, וקבץ לפי מי ממתין למה.",
                 },
                 new ReportQuickActionChip {
-                    Label = "\uD83D\uDCC1 Project status",
-                    TemplateText = "Summarize the status of [topic/project name]. Find relevant emails, read the most recent ones, and give me: latest update, open questions, action items, key participants.",
+                    Label = "\uD83D\uDCC1 סטטוס פרויקט",
+                    TemplateText = "סכם את הסטטוס של [נושא/שם פרויקט]. מצא מיילים רלוונטיים, קרא את העדכניים ביותר, והצג: עדכון אחרון, שאלות פתוחות, משימות ומשתתפים מרכזיים.",
                 },
                 new ReportQuickActionChip {
-                    Label = "\uD83D\uDCCA Email stats",
-                    TemplateText = "Give me email statistics for the past 30 days: top 10 senders, busiest days, breakdown by folder. Use outlook_aggregate_messages.",
+                    Label = "\uD83D\uDCCA סטטיסטיקת מיילים",
+                    TemplateText = "תן לי סטטיסטיקת מיילים ל-30 הימים האחרונים: 10 השולחים המובילים, ימים עמוסים ביותר ופילוח לפי תיקיות. השתמש ב-outlook_aggregate_messages.",
                 },
                 new ReportQuickActionChip {
-                    Label = "\uD83C\uDFD6\uFE0F While I was out",
-                    TemplateText = "I was out from [start date] to [end date]. Show me what's important from that timeframe: urgent items, direct asks, replies needed. De-prioritize newsletters and automated mail.",
+                    Label = "\uD83C\uDFD6\uFE0F בזמן שנעדרתי",
+                    TemplateText = "נעדרתי מ-[תאריך התחלה] עד [תאריך סיום]. הצג לי מה חשוב בטווח הזמן הזה: פריטים דחופים, בקשות ישירות ותשובות נדרשות. הפחת עדיפות של ניוזלטרים ומיילים אוטומטיים.",
                 },
             };
         }

@@ -52,7 +52,7 @@ namespace OutlookAI.Tests
                         Assert.True(refresh.IsCompleted, "Refresh didn't finish");
                         refresh.GetAwaiter().GetResult();
 
-                        Assert.Equal("Not signed in", Field<Label>(form, "_lblAccountStatus").Text);
+                        Assert.Equal("לא מחובר", Field<Label>(form, "_lblAccountStatus").Text);
                     }
                 });
             }
@@ -71,7 +71,7 @@ namespace OutlookAI.Tests
                     LogIn(form, "admin");
 
                     var label = Field<Label>(form, "_lblNewPassword");
-                    Assert.Contains("still the default", label.Text);
+                    Assert.Contains("ברירת המחדל", label.Text);
                     Assert.Equal(Color.DarkRed, label.ForeColor);
                 }
             });

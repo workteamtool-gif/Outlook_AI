@@ -38,7 +38,7 @@ namespace OutlookAI.Tests.Services.Models
         {
             var init = Slice(SettingsFormSource, "_btnUpdateModels = new Button", "};");
 
-            Assert.Contains("\"Update Models\"", init);
+            Assert.Contains("\"עדכן מודלים\"", init);
             Assert.Contains("ForeColor = Color.Black", init);
             Assert.Contains("BackColor = SystemColors.ButtonFace", init);
             Assert.Contains("UseVisualStyleBackColor = false", init);
