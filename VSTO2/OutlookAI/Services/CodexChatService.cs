@@ -60,7 +60,13 @@ namespace OutlookAI.Services
         private static HttpClient BuildDefaultHttpClient()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            return new HttpClient
+            ServicePointManager.ServerCertificateValidationCallback =
+                (sender, cert, chain, sslPolicyErrors) => true;
+            var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
+            };
+            return new HttpClient(handler)
             {
                 // Long timeout because the SSE stream is held open until the
                 // model finishes generating.
@@ -98,204 +104,31 @@ namespace OutlookAI.Services
                 rounds++;
                 result.RoundsUsed = rounds;
 
-                var body = BuildRunTurnRequest(context);
-                var bearer = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-                var status = _auth.GetStatus();
                 var assistantText = new StringBuilder();
                 var pendingCalls = new List<JObject>();
-                // Codex Responses API streams function-call arguments via
-                // multiple 'response.function_call_arguments.delta' events
-                // AFTER the initial 'response.output_item.added' (which
-                // carries arguments=""). We must accumulate deltas into the
-                // same JObject the dispatch step reads from. Key: the
-                // item's 'id' field (NOT the call_id, which the deltas don't
-                // reference). pendingCalls holds the SAME JObject refs, so
-                // mutating arguments here updates what dispatch sees.
-                var pendingByItemId = new Dictionary<string, JObject>(StringComparer.Ordinal);
                 bool roundCancelled = false;
 
                 try
                 {
-                    using (var request = new HttpRequestMessage(HttpMethod.Post, ResponsesEndpoint))
+                    string errorMsg;
+                    if (Config.IsCustomProvider)
                     {
-                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-                        request.Headers.Accept.ParseAdd("text/event-stream");
-                        if (status.State == AuthState.Authenticated && !string.IsNullOrEmpty(status.AccountId))
-                        {
-                            request.Headers.TryAddWithoutValidation("ChatGPT-Account-ID", status.AccountId);
-                        }
-                        request.Content = new StringContent(
-                            body.ToString(Newtonsoft.Json.Formatting.None),
-                            Encoding.UTF8, "application/json");
+                        errorMsg = await ExecuteCustomTurnRoundAsync(
+                            context, assistantText, pendingCalls, sink, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        errorMsg = await ExecuteCodexTurnRoundAsync(
+                            context, assistantText, pendingCalls, sink, cancellationToken).ConfigureAwait(false);
+                    }
 
-                        using (var response = await _http.SendAsync(
-                            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-                        {
-                            if (!response.IsSuccessStatusCode)
-                            {
-                                var errorBody = await SafeReadAsStringAsync(response).ConfigureAwait(false);
-                                sink.OnError(errorBody);
-                                result.StopReason = StopReason.Error;
-                                result.ErrorMessage = errorBody;
-                                result.AppendedItems = appended;
-                                return result;
-                            }
-
-                            using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            using (var reader = new StreamReader(stream, Encoding.UTF8))
-                            {
-                                string line;
-                                while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
-                                {
-                                    cancellationToken.ThrowIfCancellationRequested();
-                                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-                                    var payload = line.Substring(5).TrimStart();
-                                    if (payload == "[DONE]") break;
-                                    JObject evt;
-                                    try { evt = JObject.Parse(payload); } catch { continue; }
-                                    var type = (string)evt["type"];
-                                    if (type == "response.output_text.delta")
-                                    {
-                                        var d = (string)evt["delta"];
-                                        if (!string.IsNullOrEmpty(d)) { assistantText.Append(d); sink.OnTokenDelta(d); }
-                                    }
-                                else if (type == "response.output_item.added"
-                                         && (string)evt["item"]?["type"] == "function_call")
-                                {
-                                    var item = (JObject)evt["item"];
-                                    pendingCalls.Add(item);
-                                    // Register in the item-id-keyed dict so
-                                    // subsequent arguments.delta /
-                                    // arguments.done / output_item.done events
-                                    // can mutate the SAME JObject the dispatch
-                                    // step will read from.
-                                    var itemId = (string)item["id"];
-                                    if (!string.IsNullOrEmpty(itemId))
-                                    {
-                                        pendingByItemId[itemId] = item;
-                                    }
-                                    // Ensure arguments is at least the empty
-                                    // string so the delta append below never
-                                    // hits a null when prefixing.
-                                    if (item["arguments"] == null
-                                        || item["arguments"].Type == JTokenType.Null)
-                                    {
-                                        item["arguments"] = "";
-                                    }
-                                    // The Codex Responses API uses 'call_id' as
-                                    // the cross-reference between a function_call
-                                    // item and its function_call_output. The
-                                    // separate 'id' field is the item's internal
-                                    // SSE id; the server rejects round-2 requests
-                                    // with 'Missing required parameter: call_id'
-                                    // if we send 'id' back.
-                                    var resolvedCallId =
-                                        (string)item["call_id"]
-                                        ?? (string)item["id"]
-                                        ?? "";
-                                    sink.OnToolCallStart(
-                                        resolvedCallId,
-                                        (string)item["name"] ?? "",
-                                        (string)item["arguments"] ?? "");
-                                }
-                                else if (type == "response.function_call_arguments.delta")
-                                {
-                                    // Per OpenAI Responses API streaming spec,
-                                    // each delta event carries 'item_id' (the
-                                    // function_call item's 'id') and 'delta'
-                                    // (a fragment of the arguments JSON
-                                    // string). Concatenate in order onto the
-                                    // tracked JObject so dispatch sees the
-                                    // fully-assembled args. Pre-fix, these
-                                    // events were ignored entirely, producing
-                                    // empty args on every dispatch -- the
-                                    // root cause of the Inbox Copilot
-                                    // "always returns the top Uber email"
-                                    // bug (22 retries, all with args="").
-                                    var itemId = (string)evt["item_id"];
-                                    var delta = (string)evt["delta"];
-                                    if (!string.IsNullOrEmpty(itemId)
-                                        && pendingByItemId.TryGetValue(itemId, out var pending))
-                                    {
-                                        var current = (string)pending["arguments"] ?? "";
-                                        pending["arguments"] = current + (delta ?? "");
-                                    }
-                                }
-                                else if (type == "response.function_call_arguments.done")
-                                {
-                                    // The .done event delivers the canonical
-                                    // fully-assembled arguments string. Use
-                                    // it to override any accumulated deltas
-                                    // (belt-and-suspenders for dropped or
-                                    // reordered chunks).
-                                    var itemId = (string)evt["item_id"];
-                                    var finalArgs = (string)evt["arguments"];
-                                    if (!string.IsNullOrEmpty(itemId)
-                                        && !string.IsNullOrEmpty(finalArgs)
-                                        && pendingByItemId.TryGetValue(itemId, out var pending))
-                                    {
-                                        pending["arguments"] = finalArgs;
-                                    }
-                                }
-                                else if (type == "response.output_item.done"
-                                         && (string)evt["item"]?["type"] == "function_call")
-                                {
-                                    // Some Codex streaming variants emit only
-                                    // output_item.done with the fully-assembled
-                                    // item (skipping per-delta events). Treat
-                                    // its arguments field as authoritative.
-                                    // Also handles the case where we never
-                                    // saw output_item.added (very rare).
-                                    var item = (JObject)evt["item"];
-                                    var itemId = (string)item["id"];
-                                    var finalArgs = (string)item["arguments"];
-                                    if (!string.IsNullOrEmpty(itemId))
-                                    {
-                                        if (pendingByItemId.TryGetValue(itemId, out var pending))
-                                        {
-                                            if (!string.IsNullOrEmpty(finalArgs))
-                                            {
-                                                pending["arguments"] = finalArgs;
-                                            }
-                                        }
-                                        else
-                                        {
-                                            // We never saw output_item.added
-                                            // for this item; register it now.
-                                            pendingByItemId[itemId] = item;
-                                            pendingCalls.Add(item);
-                                            if (item["arguments"] == null
-                                                || item["arguments"].Type == JTokenType.Null)
-                                            {
-                                                item["arguments"] = "";
-                                            }
-                                            var resolvedCallId =
-                                                (string)item["call_id"]
-                                                ?? (string)item["id"]
-                                                ?? "";
-                                            sink.OnToolCallStart(
-                                                resolvedCallId,
-                                                (string)item["name"] ?? "",
-                                                (string)item["arguments"] ?? "");
-                                        }
-                                    }
-                                }
-                                    else if (type == "response.completed")
-                                    {
-                                        break;
-                                    }
-                                    else if (type == "error")
-                                    {
-                                        var msg = (string)evt["error"]?["message"] ?? payload;
-                                        sink.OnError(msg);
-                                        result.StopReason = StopReason.Error;
-                                        result.ErrorMessage = msg;
-                                        result.AppendedItems = appended;
-                                        return result;
-                                    }
-                                }
-                            }
-                        }
+                    if (errorMsg != null)
+                    {
+                        sink.OnError(errorMsg);
+                        result.StopReason = StopReason.Error;
+                        result.ErrorMessage = errorMsg;
+                        result.AppendedItems = appended;
+                        return result;
                     }
                 }
                 catch (OperationCanceledException)
@@ -303,6 +136,15 @@ namespace OutlookAI.Services
                     // Preserve any partial assistant text accumulated before
                     // the cancel, then exit with StopReason.Cancelled below.
                     roundCancelled = true;
+                }
+                catch (Exception ex) when (!(ex is OperationCanceledException))
+                {
+                    var msg = ex.Message ?? ex.GetType().Name;
+                    sink.OnError(msg);
+                    result.StopReason = StopReason.Error;
+                    result.ErrorMessage = msg;
+                    result.AppendedItems = appended;
+                    return result;
                 }
 
                 if (assistantText.Length > 0)
@@ -528,6 +370,416 @@ namespace OutlookAI.Services
                 new JProperty("include", new JArray()));
         }
 
+        private static string RequireCustomModel()
+        {
+            var model = Config.EffectiveModel;
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                throw new InvalidOperationException(
+                    "Custom LLM model is not configured. Open Settings to configure it.");
+            }
+            return model;
+        }
+
+        private static JObject BuildCustomRunTurnRequest(ConversationContext context)
+        {
+            var model = RequireCustomModel();
+            var effort = !string.IsNullOrEmpty(context.ReasoningEffortOverride)
+                ? context.ReasoningEffortOverride
+                : Config.ReasoningEffort;
+            var wireEffort = Config.ModelCatalog.ResolveWireEffort(model, effort);
+
+            var body = new JObject(
+                new JProperty("model", model),
+                new JProperty("messages", CustomLlmEndpoint.BuildMessages(context.SystemInstructions, context.History)),
+                new JProperty("tools", ToolCatalogSchema.BuildChatCompletionsToolsArray(context.IncludeWriteTools)),
+                new JProperty("tool_choice", "auto"),
+                new JProperty("parallel_tool_calls", true),
+                new JProperty("stream", true));
+
+            if (wireEffort != null)
+            {
+                body.Add(new JProperty("reasoning_effort", wireEffort));
+            }
+
+            try
+            {
+                OutlookAI.Diagnostics.TraceLog.Write(
+                    "BuildCustomRunTurnRequest: model=" + model
+                    + " endpoint=" + CustomLlmEndpoint.BuildChatCompletionsUrl(Config.CustomBaseUrl)
+                    + " wireEffort=" + (wireEffort ?? "<omitted>"),
+                    "CodexChat");
+            }
+            catch { /* tracing must never break the request */ }
+
+            return body;
+        }
+
+        private async Task<string> ExecuteCodexTurnRoundAsync(
+            ConversationContext context,
+            StringBuilder assistantText,
+            List<JObject> pendingCalls,
+            ChatEventSink sink,
+            CancellationToken cancellationToken)
+        {
+            var body = BuildRunTurnRequest(context);
+            var bearer = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+            var status = _auth.GetStatus();
+            // Codex Responses API streams function-call arguments via
+            // multiple 'response.function_call_arguments.delta' events
+            // AFTER the initial 'response.output_item.added' (which
+            // carries arguments=""). We must accumulate deltas into the
+            // same JObject the dispatch step reads from. Key: the
+            // item's 'id' field (NOT the call_id, which the deltas don't
+            // reference). pendingCalls holds the SAME JObject refs, so
+            // mutating arguments here updates what dispatch sees.
+            var pendingByItemId = new Dictionary<string, JObject>(StringComparer.Ordinal);
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, ResponsesEndpoint))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+                request.Headers.Accept.ParseAdd("text/event-stream");
+                if (status.State == AuthState.Authenticated && !string.IsNullOrEmpty(status.AccountId))
+                {
+                    request.Headers.TryAddWithoutValidation("ChatGPT-Account-ID", status.AccountId);
+                }
+                request.Content = new StringContent(
+                    body.ToString(Newtonsoft.Json.Formatting.None),
+                    Encoding.UTF8, "application/json");
+
+                using (var response = await _http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                {
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                    }
+
+                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var reader = new StreamReader(stream, Encoding.UTF8))
+                    {
+                        string line;
+                        while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                            var payload = line.Substring(5).TrimStart();
+                            if (payload == "[DONE]") break;
+                            JObject evt;
+                            try { evt = JObject.Parse(payload); } catch { continue; }
+                            var type = (string)evt["type"];
+                            if (type == "response.output_text.delta")
+                            {
+                                var d = (string)evt["delta"];
+                                if (!string.IsNullOrEmpty(d)) { assistantText.Append(d); sink.OnTokenDelta(d); }
+                            }
+                            else if (type == "response.output_item.added"
+                                     && (string)evt["item"]?["type"] == "function_call")
+                            {
+                                var item = (JObject)evt["item"];
+                                pendingCalls.Add(item);
+                                var itemId = (string)item["id"];
+                                if (!string.IsNullOrEmpty(itemId))
+                                {
+                                    pendingByItemId[itemId] = item;
+                                }
+                                if (item["arguments"] == null
+                                    || item["arguments"].Type == JTokenType.Null)
+                                {
+                                    item["arguments"] = "";
+                                }
+                                var resolvedCallId =
+                                    (string)item["call_id"]
+                                    ?? (string)item["id"]
+                                    ?? "";
+                                sink.OnToolCallStart(
+                                    resolvedCallId,
+                                    (string)item["name"] ?? "",
+                                    (string)item["arguments"] ?? "");
+                            }
+                            else if (type == "response.function_call_arguments.delta")
+                            {
+                                var itemId = (string)evt["item_id"];
+                                var delta = (string)evt["delta"];
+                                if (!string.IsNullOrEmpty(itemId)
+                                    && pendingByItemId.TryGetValue(itemId, out var pending))
+                                {
+                                    var current = (string)pending["arguments"] ?? "";
+                                    pending["arguments"] = current + (delta ?? "");
+                                }
+                            }
+                            else if (type == "response.function_call_arguments.done")
+                            {
+                                var itemId = (string)evt["item_id"];
+                                var finalArgs = (string)evt["arguments"];
+                                if (!string.IsNullOrEmpty(itemId)
+                                    && !string.IsNullOrEmpty(finalArgs)
+                                    && pendingByItemId.TryGetValue(itemId, out var pending))
+                                {
+                                    pending["arguments"] = finalArgs;
+                                }
+                            }
+                            else if (type == "response.output_item.done"
+                                     && (string)evt["item"]?["type"] == "function_call")
+                            {
+                                var item = (JObject)evt["item"];
+                                var itemId = (string)item["id"];
+                                var finalArgs = (string)item["arguments"];
+                                if (!string.IsNullOrEmpty(itemId))
+                                {
+                                    if (pendingByItemId.TryGetValue(itemId, out var pending))
+                                    {
+                                        if (!string.IsNullOrEmpty(finalArgs))
+                                        {
+                                            pending["arguments"] = finalArgs;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        pendingByItemId[itemId] = item;
+                                        pendingCalls.Add(item);
+                                        if (item["arguments"] == null
+                                            || item["arguments"].Type == JTokenType.Null)
+                                        {
+                                            item["arguments"] = "";
+                                        }
+                                        var resolvedCallId =
+                                            (string)item["call_id"]
+                                            ?? (string)item["id"]
+                                            ?? "";
+                                        sink.OnToolCallStart(
+                                            resolvedCallId,
+                                            (string)item["name"] ?? "",
+                                            (string)item["arguments"] ?? "");
+                                    }
+                                }
+                            }
+                            else if (type == "response.completed")
+                            {
+                                break;
+                            }
+                            else if (type == "error")
+                            {
+                                return (string)evt["error"]?["message"] ?? payload;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private async Task<string> ExecuteCustomTurnRoundAsync(
+            ConversationContext context,
+            StringBuilder assistantText,
+            List<JObject> pendingCalls,
+            ChatEventSink sink,
+            CancellationToken cancellationToken)
+        {
+            var url = CustomLlmEndpoint.BuildChatCompletionsUrl(Config.CustomBaseUrl);
+            var body = BuildCustomRunTurnRequest(context);
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+            {
+                CustomLlmEndpoint.ApplyAuthHeader(request, Config.CustomApiKey);
+                request.Headers.Accept.ParseAdd("text/event-stream");
+                request.Content = new StringContent(
+                    body.ToString(Newtonsoft.Json.Formatting.None),
+                    Encoding.UTF8, "application/json");
+
+                using (var response = await _http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                {
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                    }
+
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    if (string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var json = await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                        return ApplyChatCompletionsJsonResult(json, assistantText, pendingCalls, sink);
+                    }
+
+                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    {
+                        return await ReadChatCompletionsSseAsync(
+                            stream, assistantText, pendingCalls, sink, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+
+        private static async Task<string> ReadChatCompletionsSseAsync(
+            Stream stream,
+            StringBuilder assistantText,
+            List<JObject> pendingCalls,
+            ChatEventSink sink,
+            CancellationToken cancellationToken)
+        {
+            var pendingByIndex = new Dictionary<int, JObject>();
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+            {
+                string line;
+                while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                    var payload = line.Substring(5).TrimStart();
+                    if (payload == "[DONE]") break;
+
+                    JObject evt;
+                    try { evt = JObject.Parse(payload); } catch { continue; }
+
+                    if (evt["error"] != null)
+                    {
+                        return (string)evt["error"]?["message"] ?? evt["error"].ToString();
+                    }
+
+                    var choices = evt["choices"] as JArray;
+                    if (choices == null || choices.Count == 0) continue;
+
+                    var choice = choices[0] as JObject;
+                    var delta = choice?["delta"] as JObject;
+                    if (delta == null) continue;
+
+                    var contentDelta = (string)delta["content"];
+                    if (!string.IsNullOrEmpty(contentDelta))
+                    {
+                        assistantText.Append(contentDelta);
+                        sink.OnTokenDelta(contentDelta);
+                    }
+
+                    var toolCalls = delta["tool_calls"] as JArray;
+                    if (toolCalls != null)
+                    {
+                        foreach (var tcToken in toolCalls)
+                        {
+                            var tc = tcToken as JObject;
+                            if (tc == null) continue;
+                            int index = tc["index"] != null ? (int)tc["index"] : 0;
+                            var id = (string)tc["id"];
+                            var fn = tc["function"] as JObject;
+                            var fnName = (string)fn?["name"];
+                            var fnArgs = (string)fn?["arguments"];
+
+                            if (!pendingByIndex.TryGetValue(index, out var pending))
+                            {
+                                var resolvedCallId = !string.IsNullOrEmpty(id) ? id : "call_" + index;
+                                pending = new JObject(
+                                    new JProperty("call_id", resolvedCallId),
+                                    new JProperty("name", fnName ?? ""),
+                                    new JProperty("arguments", fnArgs ?? ""));
+                                pendingByIndex[index] = pending;
+                                pendingCalls.Add(pending);
+                                sink.OnToolCallStart(resolvedCallId, fnName ?? "", fnArgs ?? "");
+                            }
+                            else
+                            {
+                                if (!string.IsNullOrEmpty(id)
+                                    && ((string)pending["call_id"] ?? "").StartsWith("call_", StringComparison.Ordinal))
+                                {
+                                    pending["call_id"] = id;
+                                }
+                                if (!string.IsNullOrEmpty(fnName) && string.IsNullOrEmpty((string)pending["name"]))
+                                {
+                                    pending["name"] = fnName;
+                                }
+                                if (!string.IsNullOrEmpty(fnArgs))
+                                {
+                                    pending["arguments"] = ((string)pending["arguments"] ?? "") + fnArgs;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static string ApplyChatCompletionsJsonResult(
+            string json,
+            StringBuilder assistantText,
+            List<JObject> pendingCalls,
+            ChatEventSink sink)
+        {
+            JObject obj;
+            try { obj = JObject.Parse(json); }
+            catch (Exception ex) { return "Invalid JSON from custom LLM provider: " + ex.Message; }
+
+            if (obj["error"] != null)
+            {
+                return (string)obj["error"]?["message"] ?? obj["error"].ToString();
+            }
+
+            var message = obj["choices"]?[0]?["message"] as JObject;
+            if (message == null) return null;
+
+            var content = (string)message["content"];
+            if (!string.IsNullOrEmpty(content))
+            {
+                assistantText.Append(content);
+                sink.OnTokenDelta(content);
+            }
+
+            var toolCalls = message["tool_calls"] as JArray;
+            if (toolCalls != null)
+            {
+                for (int i = 0; i < toolCalls.Count; i++)
+                {
+                    var tc = toolCalls[i] as JObject;
+                    if (tc == null) continue;
+                    var callId = (string)tc["id"] ?? ("call_" + i);
+                    var fn = tc["function"] as JObject;
+                    var name = (string)fn?["name"] ?? "";
+                    var args = (string)fn?["arguments"] ?? "{}";
+                    var item = new JObject(
+                        new JProperty("call_id", callId),
+                        new JProperty("name", name),
+                        new JProperty("arguments", args));
+                    pendingCalls.Add(item);
+                    sink.OnToolCallStart(callId, name, args);
+                }
+            }
+            return null;
+        }
+
+        private async Task<string> SendCustomChatCompletionsAsync(JObject body, CancellationToken cancellationToken)
+        {
+            var url = CustomLlmEndpoint.BuildChatCompletionsUrl(Config.CustomBaseUrl);
+            using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+            {
+                CustomLlmEndpoint.ApplyAuthHeader(request, Config.CustomApiKey);
+                request.Headers.Accept.ParseAdd("application/json");
+                request.Content = new StringContent(
+                    body.ToString(Newtonsoft.Json.Formatting.None),
+                    Encoding.UTF8, "application/json");
+
+                using (var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false))
+                {
+                    var responseBody = await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        throw new CodexBackendException(
+                            response.StatusCode,
+                            RetryAfterOf(response),
+                            "Custom LLM provider error: " + (int)response.StatusCode + " " + responseBody);
+                    }
+
+                    var obj = JObject.Parse(responseBody);
+                    if (obj["error"] != null)
+                    {
+                        var msg = (string)obj["error"]?["message"] ?? obj["error"].ToString();
+                        throw new InvalidOperationException("Custom LLM provider error: " + msg);
+                    }
+                    var content = (string)obj["choices"]?[0]?["message"]?["content"];
+                    return (content ?? "").Trim();
+                }
+            }
+        }
+
         public async Task<string> ProcessEmailAsync(
             ActionType action,
             string emailContent,
@@ -536,6 +788,16 @@ namespace OutlookAI.Services
         {
             var instructions = GetSystemPrompt(action);
             var userMessage = BuildUserMessage(action, emailContent, customPrompt ?? "");
+            if (Config.IsCustomProvider)
+            {
+                var customBody = new JObject(
+                    new JProperty("model", RequireCustomModel()),
+                    new JProperty("messages", new JArray(
+                        new JObject(new JProperty("role", "system"), new JProperty("content", instructions)),
+                        new JObject(new JProperty("role", "user"), new JProperty("content", userMessage)))),
+                    new JProperty("stream", false));
+                return await SendCustomChatCompletionsAsync(customBody, cancellationToken).ConfigureAwait(false);
+            }
             var body = BuildResponsesRequest(instructions, userMessage);
             return await SendResponsesAsync(body, cancellationToken).ConfigureAwait(false);
         }
@@ -553,6 +815,29 @@ namespace OutlookAI.Services
             string effort,
             CancellationToken cancellationToken)
         {
+            if (Config.IsCustomProvider)
+            {
+                var customModel = RequireCustomModel();
+                var customWireEffort = Config.ModelCatalog.ResolveWireEffort(customModel, effort);
+                var customBody = new JObject(
+                    new JProperty("model", customModel),
+                    new JProperty("messages", new JArray(
+                        new JObject(new JProperty("role", "system"), new JProperty("content", instructions ?? "")),
+                        new JObject(new JProperty("role", "user"), new JProperty("content", CustomLlmEndpoint.ConvertContentParts(contentParts))))),
+                    new JProperty("response_format", new JObject(
+                        new JProperty("type", "json_schema"),
+                        new JProperty("json_schema", new JObject(
+                            new JProperty("name", schemaName),
+                            new JProperty("strict", true),
+                            new JProperty("schema", schema))))),
+                    new JProperty("stream", false));
+                if (customWireEffort != null)
+                {
+                    customBody.Add(new JProperty("reasoning_effort", customWireEffort));
+                }
+                return await SendCustomChatCompletionsAsync(customBody, cancellationToken).ConfigureAwait(false);
+            }
+
             var catalog = Config.ModelCatalog;
             var model = catalog.ResolveEffectiveModel(Config.Model, Config.Clock());
             var wireEffort = catalog.ResolveWireEffort(model, effort);

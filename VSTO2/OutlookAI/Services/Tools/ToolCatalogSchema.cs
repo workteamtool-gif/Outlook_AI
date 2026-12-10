@@ -333,18 +333,31 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_create_draft"))
                 {
                     arr.Add(BuildToolEntry("outlook_create_draft",
-                        "Create a draft in the Drafts folder. Never sends. If in_reply_to_message_id is given, seeds the draft via MailItem.Reply().",
+                        "Create a draft in the Drafts folder. Never sends. "
+                        + "When replying to an existing email, ALWAYS pass its message id in in_reply_to_message_id "
+                        + "(set reply_all=true to reply to all recipients); Outlook automatically preserves the thread, "
+                        + "RE: subject, recipients, and quoted original email, so put ONLY your new reply text in body_plaintext "
+                        + "(do not copy the quoted thread). "
+                        + "When forwarding an existing email, pass its message id in forward_message_id (and recipients in to/cc); "
+                        + "Outlook automatically preserves the FW: subject, original message, and all attachments.",
                         new JObject(
                             new JProperty("type", "object"),
-                            new JProperty("required", new JArray("subject","body_plaintext")),
+                            new JProperty("required", new JArray("body_plaintext")),
                             new JProperty("properties", new JObject(
-                                new JProperty("subject", new JObject(new JProperty("type","string"))),
-                                new JProperty("body_plaintext", new JObject(new JProperty("type","string"))),
+                                new JProperty("subject", new JObject(new JProperty("type","string"),
+                                    new JProperty("description","Required for new emails. Optional for replies and forwards (omit to keep Outlook's RE:/FW: subject)."))),
+                                new JProperty("body_plaintext", new JObject(new JProperty("type","string"),
+                                    new JProperty("description","The new email, reply, or optional intro note for forwards. Do not repeat the quoted/forwarded message."))),
                                 new JProperty("to", new JObject(new JProperty("type","array"),
                                                                 new JProperty("items", new JObject(new JProperty("type","string"))))),
                                 new JProperty("cc", new JObject(new JProperty("type","array"),
                                                                 new JProperty("items", new JObject(new JProperty("type","string"))))),
-                                new JProperty("in_reply_to_message_id", new JObject(new JProperty("type","string"))))),
+                                new JProperty("in_reply_to_message_id", new JObject(new JProperty("type","string"),
+                                    new JProperty("description","Message id of the email being replied to. Seeds the draft via MailItem.Reply()/ReplyAll()."))),
+                                new JProperty("reply_all", new JObject(new JProperty("type","boolean"),
+                                    new JProperty("description","When in_reply_to_message_id is set, true uses ReplyAll() instead of Reply()."))),
+                                new JProperty("forward_message_id", new JObject(new JProperty("type","string"),
+                                    new JProperty("description","Message id of the email to forward. Seeds the draft via MailItem.Forward(), preserving all attachments."))))),
                             new JProperty("additionalProperties", false))));
                 }
 
@@ -389,6 +402,22 @@ namespace OutlookAI.Services.Tools
                 }
             }
 
+            return arr;
+        }
+
+        public static JArray BuildChatCompletionsToolsArray(bool includeWriteTools)
+        {
+            var responsesTools = BuildResponsesToolsArray(includeWriteTools);
+            var arr = new JArray();
+            foreach (JObject tool in responsesTools)
+            {
+                arr.Add(new JObject(
+                    new JProperty("type", "function"),
+                    new JProperty("function", new JObject(
+                        new JProperty("name", tool["name"]),
+                        new JProperty("description", tool["description"]),
+                        new JProperty("parameters", tool["parameters"])))));
+            }
             return arr;
         }
 

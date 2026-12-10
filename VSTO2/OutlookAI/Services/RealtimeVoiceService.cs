@@ -41,7 +41,20 @@ namespace OutlookAI.Services
         {
             if (pcm == null) throw new ArgumentNullException(nameof(pcm));
 
-            var accessToken = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+            string accessToken;
+            if (Config.IsCustomProvider)
+            {
+                if (string.IsNullOrWhiteSpace(Config.CustomApiKey))
+                {
+                    throw new InvalidOperationException(
+                        "Voice transcription requires an API key in Custom LLM settings, or ChatGPT sign-in.");
+                }
+                accessToken = Config.CustomApiKey.Trim();
+            }
+            else
+            {
+                accessToken = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+            }
             var url = new Uri(RealtimeBaseUrl + "?model=" + Uri.EscapeDataString(Config.VoiceModel));
 
             using (var ws = new ClientWebSocket())

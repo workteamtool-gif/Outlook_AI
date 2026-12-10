@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -27,6 +27,9 @@ namespace OutlookAI
         public const string DefaultReasoningEffort = ReasoningEffortNames.Auto;
         public const bool DefaultWriteToolsEnabled = true;
         public const int DefaultMaxBulkExportRows = 2000;
+        public const string ProviderChatGpt = "chatgpt";
+        public const string ProviderCustom = "custom";
+        public const string DefaultLlmProvider = ProviderChatGpt;
         private const int MinBulkExportRows = 1;
         // Shared with the interactive export path so the two Excel exporters
         // can never produce workbooks of differing maximum size (#12.1).
@@ -45,20 +48,39 @@ namespace OutlookAI
 
         public static string AdminPassword { get; set; } = DefaultAdminPassword;
         public static string CodexAuthPath { get; set; } = DefaultCodexAuthPath;
+        public static string LlmProvider { get; set; } = DefaultLlmProvider;
+        public static string CustomBaseUrl { get; set; } = "";
+        public static string CustomApiKey { get; set; } = "";
+        public static string CustomModel { get; set; } = "";
         // After ModelCatalog/Clock: static initializers run in textual order.
         public static string Model { get; set; } = DefaultModel;
         public static string VoiceModel { get; set; } = DefaultVoiceModel;
+
+        public static bool IsCustomProvider =>
+            string.Equals(LlmProvider, ProviderCustom, StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsCustomProviderConfigured()
+        {
+            return IsCustomProvider
+                && !string.IsNullOrWhiteSpace(CustomBaseUrl)
+                && !string.IsNullOrWhiteSpace(CustomModel)
+                && Uri.TryCreate(CustomBaseUrl.Trim(), UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        }
 
         /// <summary>The catalog's first listed model that hasn't retired.</summary>
         public static string DefaultModel => ModelCatalog.DefaultModelAt(Clock());
 
         /// <summary>
-        /// The model requests are sent with: <see cref="Model"/>, unless the
+        /// The model requests are sent with: <see cref="CustomModel"/> when
+        /// using a custom provider, otherwise <see cref="Model"/> unless the
         /// catalog says it has retired (then its upgrade target) or no longer
         /// offers it (then <see cref="DefaultModel"/>). The saved
         /// <see cref="Model"/> is never rewritten.
         /// </summary>
-        public static string EffectiveModel => ModelCatalog.ResolveEffectiveModel(Model, Clock());
+        public static string EffectiveModel => IsCustomProvider && !string.IsNullOrWhiteSpace(CustomModel)
+            ? CustomModel.Trim()
+            : ModelCatalog.ResolveEffectiveModel(Model, Clock());
 
         /// <summary>
         /// Optional client_version for the model-catalog request (Program Files
@@ -291,6 +313,10 @@ namespace OutlookAI
         {
             public string AdminPassword;
             public string CodexAuthPath;
+            public string LlmProvider;
+            public string CustomBaseUrl;
+            public string CustomApiKey;
+            public string CustomModel;
             public string Model;
             public string VoiceModel;
             public string ModelCatalogClientVersion;
@@ -306,6 +332,10 @@ namespace OutlookAI
                 {
                     AdminPassword = DefaultAdminPassword,
                     CodexAuthPath = DefaultCodexAuthPath,
+                    LlmProvider = DefaultLlmProvider,
+                    CustomBaseUrl = "",
+                    CustomApiKey = "",
+                    CustomModel = "",
                     Model = DefaultModel,
                     VoiceModel = DefaultVoiceModel,
                     ModelCatalogClientVersion = "",
@@ -321,6 +351,10 @@ namespace OutlookAI
         {
             AdminPassword = values.AdminPassword;
             CodexAuthPath = values.CodexAuthPath;
+            LlmProvider = values.LlmProvider;
+            CustomBaseUrl = values.CustomBaseUrl;
+            CustomApiKey = values.CustomApiKey;
+            CustomModel = values.CustomModel;
             Model = values.Model;
             VoiceModel = values.VoiceModel;
             ModelCatalogClientVersion = values.ModelCatalogClientVersion;
@@ -409,6 +443,34 @@ namespace OutlookAI
                     {
                         TraceIgnored("Model", model.Value, filePath);
                     }
+                }
+
+                var llmProvider = root.Element("LlmProvider");
+                if (llmProvider != null && !string.IsNullOrWhiteSpace(llmProvider.Value))
+                {
+                    var normalizedProvider = NormalizeProvider(llmProvider.Value);
+                    if (normalizedProvider != null)
+                    {
+                        values.LlmProvider = normalizedProvider;
+                    }
+                }
+
+                var customBaseUrl = root.Element("CustomBaseUrl");
+                if (customBaseUrl != null && !string.IsNullOrWhiteSpace(customBaseUrl.Value))
+                {
+                    values.CustomBaseUrl = customBaseUrl.Value.Trim();
+                }
+
+                var customApiKey = root.Element("CustomApiKey");
+                if (customApiKey != null)
+                {
+                    values.CustomApiKey = customApiKey.Value.Trim();
+                }
+
+                var customModel = root.Element("CustomModel");
+                if (customModel != null && !string.IsNullOrWhiteSpace(customModel.Value))
+                {
+                    values.CustomModel = customModel.Value.Trim();
                 }
 
                 if (!allowServerFields)
@@ -501,9 +563,18 @@ namespace OutlookAI
                 "Config");
         }
 
+        internal static string NormalizeProvider(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            var trimmed = value.Trim();
+            if (string.Equals(trimmed, ProviderChatGpt, StringComparison.OrdinalIgnoreCase)) return ProviderChatGpt;
+            if (string.Equals(trimmed, ProviderCustom, StringComparison.OrdinalIgnoreCase)) return ProviderCustom;
+            return null;
+        }
+
         /// <summary>The settings Settings saves, as named in config.xml.</summary>
         internal static readonly string[] SavedSettingNames =
-            { "AdminPassword", "Model", "ReasoningEffort", "WriteToolsEnabled", "EnabledWriteTools" };
+            { "AdminPassword", "LlmProvider", "CustomBaseUrl", "CustomApiKey", "CustomModel", "Model", "ReasoningEffort", "WriteToolsEnabled", "EnabledWriteTools" };
 
         private static readonly TimeSpan SaveLockTimeout = TimeSpan.FromSeconds(5);
 
@@ -616,8 +687,8 @@ namespace OutlookAI
                     : name == "WriteToolsEnabled" ? new XElement(name, tools.Count > 0)
                     : SettingElement(name);
                 var existing = doc.Root.Element(name);
-                // A blank tool list is a real value: every tool unchecked.
-                var unset = existing == null || (name != "EnabledWriteTools" && string.IsNullOrWhiteSpace(existing.Value));
+                // A blank tool list or API key is a real value (every tool unchecked / no key).
+                var unset = existing == null || (name != "EnabledWriteTools" && name != "CustomApiKey" && string.IsNullOrWhiteSpace(existing.Value));
                 if (existing == null)
                 {
                     doc.Root.Add(element);
@@ -685,6 +756,10 @@ namespace OutlookAI
             switch (name)
             {
                 case "AdminPassword": return new XElement(name, AdminPassword);
+                case "LlmProvider": return new XElement(name, LlmProvider ?? DefaultLlmProvider);
+                case "CustomBaseUrl": return new XElement(name, CustomBaseUrl ?? "");
+                case "CustomApiKey": return new XElement(name, CustomApiKey ?? "");
+                case "CustomModel": return new XElement(name, CustomModel ?? "");
                 case "Model": return new XElement(name, Model);
                 case "ReasoningEffort": return new XElement(name, ReasoningEffortNames.ToConfigValue(ReasoningEffort));
                 case "WriteToolsEnabled": return new XElement(name, WriteToolsEnabled);

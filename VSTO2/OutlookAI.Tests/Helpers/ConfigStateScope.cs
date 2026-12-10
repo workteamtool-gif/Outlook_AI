@@ -15,6 +15,10 @@ namespace OutlookAI.Tests.Helpers
     {
         private readonly ModelCatalog _catalog;
         private readonly Func<DateTimeOffset> _clock;
+        private readonly string _llmProvider;
+        private readonly string _customBaseUrl;
+        private readonly string _customApiKey;
+        private readonly string _customModel;
         private readonly string _model;
         private readonly string _effort;
         private readonly string _adminPassword;
@@ -25,6 +29,10 @@ namespace OutlookAI.Tests.Helpers
         {
             _catalog = Config.ModelCatalog;
             _clock = Config.Clock;
+            _llmProvider = Config.LlmProvider;
+            _customBaseUrl = Config.CustomBaseUrl;
+            _customApiKey = Config.CustomApiKey;
+            _customModel = Config.CustomModel;
             _model = Config.Model;
             _effort = Config.ReasoningEffort;
             _adminPassword = Config.AdminPassword;
@@ -40,6 +48,10 @@ namespace OutlookAI.Tests.Helpers
         {
             Config.ModelCatalog = _catalog;
             Config.Clock = _clock;
+            Config.LlmProvider = _llmProvider;
+            Config.CustomBaseUrl = _customBaseUrl;
+            Config.CustomApiKey = _customApiKey;
+            Config.CustomModel = _customModel;
             Config.Model = _model;
             Config.ReasoningEffort = _effort;
             Config.AdminPassword = _adminPassword;

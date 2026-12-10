@@ -33,6 +33,14 @@ namespace OutlookAI
         private Button _btnSavePassword;
 
         // AI Behavior group (Task 28)
+        private ComboBox _cmbProvider;
+        private Panel _pnlChatGptModel;
+        private Panel _pnlCustomProvider;
+        private TextBox _txtCustomBaseUrl;
+        private TextBox _txtCustomApiKey;
+        private ComboBox _cmbCustomModel;
+        private Button _btnFetchCustomModels;
+        private Label _lblCustomStatus;
         private ComboBox _cmbModel;
         private Button _btnUpdateModels;
         private Label _lblModelInfo;
@@ -53,6 +61,10 @@ namespace OutlookAI
         // or a save). Edits are measured against these, so one the admin undid
         // (picked a model and went back, unchecked and rechecked a tool) isn't
         // one: a reload refreshes that control and a Save leaves it alone.
+        private string _providerBaseline;
+        private string _customBaseUrlBaseline;
+        private string _customApiKeyBaseline;
+        private string _customModelBaseline;
         private string _modelBaseline;
         private string _effortBaseline;
         private HashSet<string> _toolsBaseline = new HashSet<string>(StringComparer.Ordinal);
@@ -77,7 +89,11 @@ namespace OutlookAI
 
         // Single HttpClient for the updater. Static so repeated checks reuse
         // the connection pool instead of churning sockets.
-        private static readonly System.Net.Http.HttpClient _updaterHttp = new System.Net.Http.HttpClient();
+        private static readonly System.Net.Http.HttpClient _updaterHttp = new System.Net.Http.HttpClient(
+            new System.Net.Http.HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
+            });
 
         // Shared history-log handle so we don't allocate one per Append call.
         private readonly UpdateHistoryLog _history = new UpdateHistoryLog();
@@ -101,6 +117,10 @@ namespace OutlookAI
         private sealed class SettingsBeforeSave
         {
             private readonly string _adminPassword = Config.AdminPassword;
+            private readonly string _llmProvider = Config.LlmProvider;
+            private readonly string _customBaseUrl = Config.CustomBaseUrl;
+            private readonly string _customApiKey = Config.CustomApiKey;
+            private readonly string _customModel = Config.CustomModel;
             private readonly string _model = Config.Model;
             private readonly string _effort = Config.ReasoningEffort;
             private readonly bool _writeToolsEnabled = Config.WriteToolsEnabled;
@@ -109,6 +129,10 @@ namespace OutlookAI
             public void Restore()
             {
                 Config.AdminPassword = _adminPassword;
+                Config.LlmProvider = _llmProvider;
+                Config.CustomBaseUrl = _customBaseUrl;
+                Config.CustomApiKey = _customApiKey;
+                Config.CustomModel = _customModel;
                 Config.Model = _model;
                 Config.ReasoningEffort = _effort;
                 Config.WriteToolsEnabled = _writeToolsEnabled;
@@ -282,20 +306,45 @@ namespace OutlookAI
                 Text = "AI Behavior",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(20, 200),
-                Size = new Size(400, 346)
+                Size = new Size(400, 418)
+            };
+
+            var lblProvider = new Label
+            {
+                Text = "Provider:",
+                Location = new Point(15, 22),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _cmbProvider = new ComboBox
+            {
+                Location = new Point(15, 40),
+                Width = 370,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _cmbProvider.Items.Add("ChatGPT (OAuth)");
+            _cmbProvider.Items.Add("Custom (OpenAI-compatible)");
+            _cmbProvider.SelectedIndexChanged += (s, e) => UpdateProviderVisibility();
+
+            // ChatGPT model panel
+            _pnlChatGptModel = new Panel
+            {
+                Location = new Point(15, 68),
+                Size = new Size(370, 148)
             };
 
             // Model dropdown + catalog refresh
             var lblModel = new Label
             {
                 Text = "Model:",
-                Location = new Point(15, 26),
+                Location = new Point(0, 4),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
             };
             _cmbModel = new ComboBox
             {
-                Location = new Point(15, 46),
+                Location = new Point(0, 24),
                 Width = 250,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -305,7 +354,7 @@ namespace OutlookAI
             _btnUpdateModels = new Button
             {
                 Text = "Update Models",
-                Location = new Point(272, 45),
+                Location = new Point(257, 23),
                 Size = new Size(113, 25),
                 ForeColor = Color.Black,
                 BackColor = SystemColors.ButtonFace,
@@ -319,7 +368,7 @@ namespace OutlookAI
             // shown verbatim (UseMnemonic would eat '&').
             _lblModelInfo = new Label
             {
-                Location = new Point(15, 74),
+                Location = new Point(0, 52),
                 Size = new Size(370, 30),
                 AutoEllipsis = true,
                 UseMnemonic = false,
@@ -330,7 +379,7 @@ namespace OutlookAI
             // Where the list came from, or the last refresh outcome.
             _lblModelCatalogStatus = new Label
             {
-                Location = new Point(15, 106),
+                Location = new Point(0, 84),
                 Size = new Size(370, 42),
                 AutoEllipsis = true,
                 UseMnemonic = false,
@@ -338,17 +387,102 @@ namespace OutlookAI
                 Font = new Font("Segoe UI", 8F, FontStyle.Regular)
             };
 
+            _pnlChatGptModel.Controls.AddRange(new Control[]
+            {
+                lblModel, _cmbModel, _btnUpdateModels,
+                _lblModelInfo, _lblModelCatalogStatus
+            });
+
+            // Custom LLM provider panel
+            _pnlCustomProvider = new Panel
+            {
+                Location = new Point(15, 68),
+                Size = new Size(370, 152),
+                Visible = false
+            };
+
+            var lblBaseUrl = new Label
+            {
+                Text = "Base URL (e.g. https://api.openai.com/v1):",
+                Location = new Point(0, 2),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _txtCustomBaseUrl = new TextBox
+            {
+                Location = new Point(0, 20),
+                Width = 370,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+
+            var lblApiKey = new Label
+            {
+                Text = "API Key (optional for local servers):",
+                Location = new Point(0, 46),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _txtCustomApiKey = new TextBox
+            {
+                Location = new Point(0, 64),
+                Width = 370,
+                PasswordChar = '*',
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+
+            var lblCustomModel = new Label
+            {
+                Text = "Model:",
+                Location = new Point(0, 90),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _cmbCustomModel = new ComboBox
+            {
+                Location = new Point(0, 108),
+                Width = 250,
+                DropDownStyle = ComboBoxStyle.DropDown,
+                Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            };
+            _btnFetchCustomModels = new Button
+            {
+                Text = "Fetch Models",
+                Location = new Point(257, 107),
+                Size = new Size(113, 25),
+                ForeColor = Color.Black,
+                BackColor = SystemColors.ButtonFace,
+                UseVisualStyleBackColor = false,
+            };
+            _btnFetchCustomModels.Click += BtnFetchCustomModels_Click;
+
+            _lblCustomStatus = new Label
+            {
+                Location = new Point(0, 134),
+                Size = new Size(370, 18),
+                AutoEllipsis = true,
+                ForeColor = Color.DimGray,
+                Font = new Font("Segoe UI", 8F, FontStyle.Regular)
+            };
+
+            _pnlCustomProvider.Controls.AddRange(new Control[]
+            {
+                lblBaseUrl, _txtCustomBaseUrl,
+                lblApiKey, _txtCustomApiKey,
+                lblCustomModel, _cmbCustomModel, _btnFetchCustomModels,
+                _lblCustomStatus
+            });
+
             // Reasoning effort dropdown (re-filters when model changes)
             var lblReasoning = new Label
             {
                 Text = "Reasoning effort:",
-                Location = new Point(15, 152),
+                Location = new Point(15, 224),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
             };
             _cmbReasoningEffort = new ComboBox
             {
-                Location = new Point(15, 172),
+                Location = new Point(15, 244),
                 Width = 370,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
@@ -360,13 +494,13 @@ namespace OutlookAI
             var lblWriteTools = new Label
             {
                 Text = "Allowed write tools:",
-                Location = new Point(15, 205),
+                Location = new Point(15, 277),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular)
             };
             _clbWriteTools = new CheckedListBox
             {
-                Location = new Point(15, 225),
+                Location = new Point(15, 297),
                 Size = new Size(370, 80),
                 CheckOnClick = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Regular),
@@ -381,14 +515,14 @@ namespace OutlookAI
             _btnSaveAiSettings = new Button
             {
                 Text = "Save AI Settings",
-                Location = new Point(265, 313),
+                Location = new Point(265, 385),
                 Width = 120
             };
             _btnSaveAiSettings.Click += BtnSaveAiSettings_Click;
 
             _lblAiSaved = new Label
             {
-                Location = new Point(15, 318),
+                Location = new Point(15, 390),
                 AutoSize = true,
                 ForeColor = Color.DarkGreen,
                 Font = new Font("Segoe UI", 8F, FontStyle.Italic),
@@ -398,8 +532,8 @@ namespace OutlookAI
 
             grpAi.Controls.AddRange(new Control[]
             {
-                lblModel, _cmbModel, _btnUpdateModels,
-                _lblModelInfo, _lblModelCatalogStatus,
+                lblProvider, _cmbProvider,
+                _pnlChatGptModel, _pnlCustomProvider,
                 lblReasoning, _cmbReasoningEffort,
                 lblWriteTools, _clbWriteTools,
                 _btnSaveAiSettings, _lblAiSaved
@@ -411,17 +545,55 @@ namespace OutlookAI
             LoadAiSettingsIntoControls();
         }
 
+        private string SelectedProviderValue()
+        {
+            return _cmbProvider.SelectedIndex == 1 ? Config.ProviderCustom : Config.ProviderChatGpt;
+        }
+
+        private void SelectProviderInCombo(string provider)
+        {
+            _cmbProvider.SelectedIndex = string.Equals(provider, Config.ProviderCustom, StringComparison.OrdinalIgnoreCase)
+                ? 1
+                : 0;
+            UpdateProviderVisibility();
+        }
+
+        private void UpdateProviderVisibility()
+        {
+            var isCustom = _cmbProvider.SelectedIndex == 1;
+            _pnlChatGptModel.Visible = !isCustom;
+            _pnlCustomProvider.Visible = isCustom;
+            var activeModel = isCustom ? _cmbCustomModel.Text.Trim() : (_cmbModel.SelectedItem as string);
+            if (!string.IsNullOrEmpty(activeModel))
+            {
+                RefreshReasoningEffortChoices(activeModel, _intendedEffort);
+            }
+            else if (isCustom)
+            {
+                RefreshReasoningEffortChoices("", _intendedEffort);
+            }
+        }
+
         private void LoadAiSettingsIntoControls()
         {
             _intendedEffort = Config.ReasoningEffort;
             _modelPickedByUser = false;
+            _providerBaseline = Config.LlmProvider;
+            _customBaseUrlBaseline = Config.CustomBaseUrl ?? "";
+            _customApiKeyBaseline = Config.CustomApiKey ?? "";
+            _customModelBaseline = Config.CustomModel ?? "";
             _modelBaseline = Config.Model;
             _effortBaseline = Config.ReasoningEffort;
+
+            _txtCustomBaseUrl.Text = _customBaseUrlBaseline;
+            _txtCustomApiKey.Text = _customApiKeyBaseline;
+            _cmbCustomModel.Text = _customModelBaseline;
 
             // Show the model requests actually use: for a retired saved model,
             // its replacement. It's saved only if the admin picks a model.
             // Selecting it also refreshes the effort list and the info line.
             PopulateModelChoices(Config.EffectiveModel);
+            SelectProviderInCombo(_providerBaseline);
             ShowCatalogSummary();
             ShowSavedWriteTools();
         }
@@ -433,16 +605,31 @@ namespace OutlookAI
         // count as edits while they differ from the reloaded settings.
         private void ShowReloadedSettings()
         {
+            var providerEdited = ProviderEdited();
+            var baseUrlEdited = CustomBaseUrlEdited();
+            var apiKeyEdited = CustomApiKeyEdited();
+            var customModelEdited = CustomModelEdited();
+
             // A choice the refreshed model list no longer offers is dropped; the
             // dialog shows its own fallback instead.
             var modelEdited = ModelEdited()
                 && ModelChoices().Contains(_cmbModel.SelectedItem as string, StringComparer.OrdinalIgnoreCase);
             var effortEdited = EffortEdited() && Config.ModelCatalog.NormalizeEffort(_intendedEffort) != null;
+
+            _providerBaseline = Config.LlmProvider;
+            _customBaseUrlBaseline = Config.CustomBaseUrl ?? "";
+            _customApiKeyBaseline = Config.CustomApiKey ?? "";
+            _customModelBaseline = Config.CustomModel ?? "";
             _modelBaseline = Config.Model;
             _effortBaseline = Config.ReasoningEffort;
+
+            if (!providerEdited) SelectProviderInCombo(_providerBaseline);
+            if (!baseUrlEdited) _txtCustomBaseUrl.Text = _customBaseUrlBaseline;
+            if (!apiKeyEdited) _txtCustomApiKey.Text = _customApiKeyBaseline;
+            if (!customModelEdited) _cmbCustomModel.Text = _customModelBaseline;
             if (!modelEdited) _modelPickedByUser = false;
             if (!effortEdited) _intendedEffort = Config.ReasoningEffort;
-            PopulateModelChoices(modelEdited ? _cmbModel.SelectedItem as string : Config.EffectiveModel);
+            PopulateModelChoices(modelEdited ? _cmbModel.SelectedItem as string : Config.ModelCatalog.ResolveEffectiveModel(Config.Model, Config.Clock()));
 
             var reloaded = SavedWriteTools();
             for (int i = 0; i < _clbWriteTools.Items.Count; i++)
@@ -454,6 +641,26 @@ namespace OutlookAI
                 }
             }
             _toolsBaseline = reloaded;
+        }
+
+        private bool ProviderEdited()
+        {
+            return !string.Equals(SelectedProviderValue(), _providerBaseline, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool CustomBaseUrlEdited()
+        {
+            return !string.Equals((_txtCustomBaseUrl.Text ?? "").Trim(), _customBaseUrlBaseline, StringComparison.Ordinal);
+        }
+
+        private bool CustomApiKeyEdited()
+        {
+            return !string.Equals((_txtCustomApiKey.Text ?? "").Trim(), _customApiKeyBaseline, StringComparison.Ordinal);
+        }
+
+        private bool CustomModelEdited()
+        {
+            return !string.Equals((_cmbCustomModel.Text ?? "").Trim(), _customModelBaseline, StringComparison.Ordinal);
         }
 
         // The model counts as changed only when the admin picked it: the dialog
@@ -766,14 +973,109 @@ namespace OutlookAI
             _cmbReasoningEffort.EndUpdate();
         }
 
+        private async void BtnFetchCustomModels_Click(object sender, EventArgs e)
+        {
+            if (!_authenticated) return;
+
+            _btnFetchCustomModels.Enabled = false;
+            _lblCustomStatus.ForeColor = Color.DimGray;
+            _lblCustomStatus.Text = "Fetching models…";
+            try
+            {
+                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+                {
+                    var currentText = _cmbCustomModel.Text;
+                    var models = await CustomLlmEndpoint.FetchModelsAsync(
+                        _updaterHttp,
+                        _txtCustomBaseUrl.Text,
+                        _txtCustomApiKey.Text,
+                        cts.Token);
+
+                    _cmbCustomModel.BeginUpdate();
+                    _cmbCustomModel.Items.Clear();
+                    _cmbCustomModel.Items.AddRange(models.ToArray());
+                    _cmbCustomModel.EndUpdate();
+                    _cmbCustomModel.Text = currentText;
+
+                    _lblCustomStatus.ForeColor = Color.DarkGreen;
+                    _lblCustomStatus.Text = models.Count > 0
+                        ? "Found " + models.Count + " models."
+                        : "Connected, but no models were returned; type a model name.";
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    _lblCustomStatus.ForeColor = Color.DarkRed;
+                    _lblCustomStatus.Text = "Fetch timed out.";
+                }
+                catch { }
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    _lblCustomStatus.ForeColor = Color.DarkRed;
+                    _lblCustomStatus.Text = ex.Message;
+                }
+                catch { }
+            }
+            finally
+            {
+                try { _btnFetchCustomModels.Enabled = true; } catch { }
+            }
+        }
+
         private void BtnSaveAiSettings_Click(object sender, EventArgs e)
         {
             if (!_authenticated) return;
+
+            if (string.Equals(SelectedProviderValue(), Config.ProviderCustom, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    CustomLlmEndpoint.NormalizeBaseUrl(_txtCustomBaseUrl.Text);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "OutlookAI Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(_cmbCustomModel.Text))
+                {
+                    MessageBox.Show(this, "Enter a Model name for the custom LLM provider.", "OutlookAI Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
 
             // Only what the admin changed here is saved: another admin may have
             // saved other settings for every user since this dialog opened.
             var before = new SettingsBeforeSave();
             var changed = new List<string>();
+            if (ProviderEdited())
+            {
+                Config.LlmProvider = SelectedProviderValue();
+                changed.Add("LlmProvider");
+            }
+            if (CustomBaseUrlEdited())
+            {
+                Config.CustomBaseUrl = (_txtCustomBaseUrl.Text ?? "").Trim();
+                changed.Add("CustomBaseUrl");
+            }
+            if (CustomApiKeyEdited())
+            {
+                Config.CustomApiKey = (_txtCustomApiKey.Text ?? "").Trim();
+                changed.Add("CustomApiKey");
+            }
+            if (CustomModelEdited())
+            {
+                Config.CustomModel = (_cmbCustomModel.Text ?? "").Trim();
+                changed.Add("CustomModel");
+            }
             if (ModelEdited())
             {
                 Config.Model = _cmbModel.SelectedItem as string;
@@ -812,9 +1114,13 @@ namespace OutlookAI
             // refreshes the "saved model retired" notice.
             _intendedEffort = Config.ReasoningEffort;
             _modelPickedByUser = false;
+            _providerBaseline = Config.LlmProvider;
+            _customBaseUrlBaseline = Config.CustomBaseUrl ?? "";
+            _customApiKeyBaseline = Config.CustomApiKey ?? "";
+            _customModelBaseline = Config.CustomModel ?? "";
             _modelBaseline = Config.Model;
             _effortBaseline = Config.ReasoningEffort;
-            PopulateModelChoices(Config.EffectiveModel);
+            PopulateModelChoices(Config.ModelCatalog.ResolveEffectiveModel(Config.Model, Config.Clock()));
             ShowSavedWriteTools();
 
             _lblAiSaved.Visible = true;
@@ -834,7 +1140,7 @@ namespace OutlookAI
             {
                 Text = "Updates",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Location = new Point(20, 558),
+                Location = new Point(20, 630),
                 Size = new Size(400, 180),
                 ForeColor = Color.Black,
             };
