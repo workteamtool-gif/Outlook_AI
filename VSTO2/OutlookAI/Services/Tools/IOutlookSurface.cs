@@ -157,6 +157,8 @@ namespace OutlookAI.Services.Tools
         public IReadOnlyList<string> To { get; set; }
         public IReadOnlyList<string> Cc { get; set; }
         public string InReplyToMessageId { get; set; }
+        public bool ReplyAll { get; set; }
+        public string ForwardMessageId { get; set; }
     }
 
     public sealed class CreatedDraft

@@ -19,19 +19,32 @@ namespace OutlookAI.Services.Tools
             var args = JObject.Parse(argsJson ?? "{}");
             var subject = (string)args["subject"];
             var body = (string)args["body_plaintext"];
-            if (string.IsNullOrEmpty(subject) || body == null)
+            var inReplyTo = (string)args["in_reply_to_message_id"];
+            var forwardId = (string)args["forward_message_id"];
+            var replyAllToken = args["reply_all"];
+            var replyAll = replyAllToken != null && replyAllToken.Type == JTokenType.Boolean && (bool)replyAllToken;
+
+            if (!string.IsNullOrEmpty(inReplyTo) && !string.IsNullOrEmpty(forwardId))
             {
                 return Task.FromResult(BuildError("invalid_arguments",
-                    "subject and body_plaintext are required"));
+                    "Specify either in_reply_to_message_id or forward_message_id, not both"));
+            }
+
+            if (string.IsNullOrEmpty(forwardId) && (body == null || (string.IsNullOrEmpty(subject) && string.IsNullOrEmpty(inReplyTo))))
+            {
+                return Task.FromResult(BuildError("invalid_arguments",
+                    "body_plaintext is required, and subject is required when in_reply_to_message_id and forward_message_id are omitted"));
             }
 
             var created = surface.CreateDraft(new CreateDraftArgs
             {
                 Subject = subject,
-                BodyPlaintext = body,
+                BodyPlaintext = body ?? "",
                 To = ToStringList(args["to"]),
                 Cc = ToStringList(args["cc"]),
-                InReplyToMessageId = (string)args["in_reply_to_message_id"],
+                InReplyToMessageId = inReplyTo,
+                ReplyAll = replyAll,
+                ForwardMessageId = forwardId,
             });
 
             var json = new JObject(

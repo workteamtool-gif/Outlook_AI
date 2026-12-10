@@ -848,23 +848,68 @@ namespace OutlookAI.Services.Tools
         public CreatedDraft CreateDraft(CreateDraftArgs args) =>
             Run(() =>
             {
+                string sourceId = null;
                 try
                 {
-                    Outlook.MailItem draft;
-                    if (!string.IsNullOrEmpty(args.InReplyToMessageId))
+                    bool isReply = !string.IsNullOrEmpty(args.InReplyToMessageId);
+                    bool isForward = !string.IsNullOrEmpty(args.ForwardMessageId);
+                    if (isReply && isForward)
                     {
-                        var entryId = _ids.Resolve(args.InReplyToMessageId);
+                        throw new InvalidOperationException(
+                            "Specify either in_reply_to_message_id or forward_message_id, not both.");
+                    }
+
+                    Outlook.MailItem draft;
+                    if (isReply || isForward)
+                    {
+                        sourceId = isForward ? args.ForwardMessageId : args.InReplyToMessageId;
+                        var entryId = _ids.Resolve(sourceId);
                         var original = _application.Session.GetItemFromID(entryId) as Outlook.MailItem;
-                        draft = original?.Reply()
-                                ?? (Outlook.MailItem)_application.CreateItem(Outlook.OlItemType.olMailItem);
+                        if (original == null)
+                        {
+                            throw new InvalidOperationException(
+                                "Original message '" + sourceId + "' was not found or is not an email.");
+                        }
+                        draft = isForward
+                            ? original.Forward()
+                            : (args.ReplyAll ? original.ReplyAll() : original.Reply());
+                        if (draft == null)
+                        {
+                            throw new InvalidOperationException(
+                                isForward ? "Outlook failed to create a forward draft." : "Outlook failed to create a reply draft.");
+                        }
                     }
                     else
                     {
                         draft = (Outlook.MailItem)_application.CreateItem(Outlook.OlItemType.olMailItem);
                     }
 
-                    draft.Subject = args.Subject ?? "";
-                    draft.Body = args.BodyPlaintext ?? "";
+                    if ((!isReply && !isForward) || !string.IsNullOrWhiteSpace(args.Subject))
+                    {
+                        draft.Subject = args.Subject ?? "";
+                    }
+
+                    var replyText = args.BodyPlaintext ?? "";
+                    if (isReply || isForward)
+                    {
+                        if (!string.IsNullOrEmpty(replyText))
+                        {
+                            var existingHtml = draft.HTMLBody;
+                            if (!string.IsNullOrEmpty(existingHtml))
+                            {
+                                draft.HTMLBody = BidirectionalHtml.PrependToHtmlBody(existingHtml, replyText);
+                            }
+                            else
+                            {
+                                draft.Body = replyText + "\r\n\r\n" + (draft.Body ?? "");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        draft.HTMLBody = BidirectionalHtml.BuildHtmlDocument(replyText);
+                    }
+
                     if (args.To != null && args.To.Count > 0)
                         draft.To = string.Join("; ", args.To);
                     if (args.Cc != null && args.Cc.Count > 0)
@@ -880,7 +925,17 @@ namespace OutlookAI.Services.Tools
                 {
                     throw new InvalidOperationException("CreateDraft failed: " + ex.Message, ex);
                 }
+                catch (KeyNotFoundException)
+                {
+                    throw new InvalidOperationException(
+                        "Original message '" + (sourceId ?? "") + "' could not be resolved.");
+                }
             });
+
+        internal static string PrependReplyToHtmlBody(string existingHtml, string replyPlaintext)
+        {
+            return BidirectionalHtml.PrependToHtmlBody(existingHtml, replyPlaintext);
+        }
 
         public void MarkAsRead(string messageId, bool read) =>
             Run(() =>
@@ -888,14 +943,22 @@ namespace OutlookAI.Services.Tools
                 try
                 {
                     var entryId = _ids.Resolve(messageId);
-                    if (_application.Session.GetItemFromID(entryId) is Outlook.MailItem item)
+                    var item = _application.Session.GetItemFromID(entryId) as Outlook.MailItem;
+                    if (item == null)
                     {
-                        item.UnRead = !read;
-                        item.Save();
+                        throw new InvalidOperationException("Message '" + messageId + "' was not found or is not an email.");
                     }
+                    item.UnRead = !read;
+                    item.Save();
                 }
-                catch (COMException) { }
-                catch (KeyNotFoundException) { }
+                catch (COMException ex)
+                {
+                    throw new InvalidOperationException("MarkAsRead failed: " + ex.Message, ex);
+                }
+                catch (KeyNotFoundException)
+                {
+                    throw new InvalidOperationException("Message '" + messageId + "' could not be resolved.");
+                }
             });
 
         public void FlagMessage(string messageId, string flag) =>
@@ -904,22 +967,30 @@ namespace OutlookAI.Services.Tools
                 try
                 {
                     var entryId = _ids.Resolve(messageId);
-                    if (_application.Session.GetItemFromID(entryId) is Outlook.MailItem item)
+                    var item = _application.Session.GetItemFromID(entryId) as Outlook.MailItem;
+                    if (item == null)
                     {
-                        // FlagStatus property numeric values:
-                        //   olNoFlag = 0, olFlagComplete = 1, olFlagMarked = 2.
-                        // "todo" => olFlagMarked, "complete" => olFlagComplete, "none" => olNoFlag.
-                        switch (flag)
-                        {
-                            case "todo": item.FlagStatus = Outlook.OlFlagStatus.olFlagMarked; break;
-                            case "complete": item.FlagStatus = Outlook.OlFlagStatus.olFlagComplete; break;
-                            default: item.FlagStatus = Outlook.OlFlagStatus.olNoFlag; break;
-                        }
-                        item.Save();
+                        throw new InvalidOperationException("Message '" + messageId + "' was not found or is not an email.");
                     }
+                    // FlagStatus property numeric values:
+                    //   olNoFlag = 0, olFlagComplete = 1, olFlagMarked = 2.
+                    // "todo" => olFlagMarked, "complete" => olFlagComplete, "none" => olNoFlag.
+                    switch (flag)
+                    {
+                        case "todo": item.FlagStatus = Outlook.OlFlagStatus.olFlagMarked; break;
+                        case "complete": item.FlagStatus = Outlook.OlFlagStatus.olFlagComplete; break;
+                        default: item.FlagStatus = Outlook.OlFlagStatus.olNoFlag; break;
+                    }
+                    item.Save();
                 }
-                catch (COMException) { }
-                catch (KeyNotFoundException) { }
+                catch (COMException ex)
+                {
+                    throw new InvalidOperationException("FlagMessage failed: " + ex.Message, ex);
+                }
+                catch (KeyNotFoundException)
+                {
+                    throw new InvalidOperationException("Message '" + messageId + "' could not be resolved.");
+                }
             });
 
         public void SetCategory(string messageId, string category) =>
@@ -928,14 +999,22 @@ namespace OutlookAI.Services.Tools
                 try
                 {
                     var entryId = _ids.Resolve(messageId);
-                    if (_application.Session.GetItemFromID(entryId) is Outlook.MailItem item)
+                    var item = _application.Session.GetItemFromID(entryId) as Outlook.MailItem;
+                    if (item == null)
                     {
-                        item.Categories = category ?? "";
-                        item.Save();
+                        throw new InvalidOperationException("Message '" + messageId + "' was not found or is not an email.");
                     }
+                    item.Categories = category ?? "";
+                    item.Save();
                 }
-                catch (COMException) { }
-                catch (KeyNotFoundException) { }
+                catch (COMException ex)
+                {
+                    throw new InvalidOperationException("SetCategory failed: " + ex.Message, ex);
+                }
+                catch (KeyNotFoundException)
+                {
+                    throw new InvalidOperationException("Message '" + messageId + "' could not be resolved.");
+                }
             });
 
         public CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems) =>

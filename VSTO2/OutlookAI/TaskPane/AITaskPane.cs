@@ -698,8 +698,15 @@ namespace OutlookAI.TaskPane
                     var currentItem = inspector.CurrentItem;
                     if (currentItem is Outlook.MailItem mail)
                     {
-                        string existingBody = mail.Body ?? "";
-                        mail.Body = text + "\n\n" + existingBody;
+                        if (mail.BodyFormat == Outlook.OlBodyFormat.olFormatHTML || !string.IsNullOrEmpty(mail.HTMLBody))
+                        {
+                            mail.HTMLBody = OutlookAI.Services.Tools.BidirectionalHtml.PrependToHtmlBody(mail.HTMLBody, text);
+                        }
+                        else
+                        {
+                            string existingBody = mail.Body ?? "";
+                            mail.Body = text + "\r\n\r\n" + existingBody;
+                        }
                         return true;
                     }
                 }
@@ -724,7 +731,14 @@ namespace OutlookAI.TaskPane
                     var currentItem = inspector.CurrentItem;
                     if (currentItem is Outlook.MailItem mail)
                     {
-                        mail.Body = text;
+                        if (mail.BodyFormat == Outlook.OlBodyFormat.olFormatHTML || !string.IsNullOrEmpty(mail.HTMLBody))
+                        {
+                            mail.HTMLBody = OutlookAI.Services.Tools.BidirectionalHtml.BuildHtmlDocument(text);
+                        }
+                        else
+                        {
+                            mail.Body = text;
+                        }
                         return true;
                     }
                 }
@@ -761,6 +775,17 @@ namespace OutlookAI.TaskPane
 
         private bool RequireSignedIn(string promptMessage)
         {
+            if (Config.IsCustomProvider)
+            {
+                if (Config.IsCustomProviderConfigured())
+                {
+                    return true;
+                }
+                ShowStatus("Custom LLM provider is not configured. Open Settings to set Base URL and Model.", true);
+                SettingsForm.Open(AuthService);
+                return Config.IsCustomProviderConfigured();
+            }
+
             var auth = AuthService;
             if (auth == null)
             {
