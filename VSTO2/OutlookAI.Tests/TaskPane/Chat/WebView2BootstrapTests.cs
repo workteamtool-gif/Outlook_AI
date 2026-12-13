@@ -209,6 +209,9 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.Contains("Copy response", chatJs);
             Assert.Contains("Copied to clipboard", chatJs);
             Assert.Contains("createCopyResponseButton", chatJs);
+            Assert.Contains("createExportPdfButton", chatJs);
+            Assert.Contains("exportButton: exportButton", chatJs);
+            Assert.Contains("msg-action-pdf", chatJs);
             Assert.Contains("entry.raw", chatJs);
             Assert.Contains("setExportButtonPending", chatJs);
             Assert.Contains("resetExportButton", chatJs);
@@ -218,6 +221,7 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.DoesNotContain("^#{1,3}\\s+(.+?)\\s*#*\\s*$", chatJs);
 
             Assert.Contains(".msg-action-copy", stylesCss);
+            Assert.Contains(".msg-action-pdf", stylesCss);
             Assert.Contains(".msg-assistant:hover .msg-action", stylesCss);
             Assert.Contains(".msg-assistant.is-streaming .msg-action", stylesCss);
             Assert.Contains(".msg-action:disabled", stylesCss);

@@ -365,6 +365,19 @@
     return btn;
   }
 
+  function createExportPdfButton(messageId) {
+    var btn = elt('button', 'msg-action msg-action-pdf', 'PDF');
+    btn.type = 'button';
+    btn.title = 'שמור הודעה כ-PDF';
+    btn.setAttribute('aria-label', 'שמור הודעה כ-PDF');
+    btn.disabled = true;
+    btn.dataset.defaultText = btn.textContent;
+    btn.addEventListener('click', function() {
+      handleExportPdf(messageId);
+    });
+    return btn;
+  }
+
   function handleCopyResponse(messageId) {
     var entry = assistantMessages[messageId];
     if (!entry || !entry.complete || !entry.copyButton) return;
@@ -457,6 +470,8 @@
       node.classList.add('is-streaming');
       var copyButton = createCopyResponseButton(id);
       node.appendChild(copyButton);
+      var exportButton = createExportPdfButton(id);
+      node.appendChild(exportButton);
       var content = elt('div', 'msg-content');
       content.innerHTML = renderMarkdown(initialText || '');
       node.appendChild(content);
@@ -466,7 +481,8 @@
         content: content,
         raw: initialText || '',
         complete: false,
-        copyButton: copyButton
+        copyButton: copyButton,
+        exportButton: exportButton
       };
       scrollToBottom();
     },

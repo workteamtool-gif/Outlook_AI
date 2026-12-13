@@ -147,7 +147,7 @@ html, body {
   max-width: 100%;
 }
 .msg-assistant .msg-content {
-  padding-right: 34px;
+  padding-right: 72px;
 }
 
 .msg-action {
@@ -165,7 +165,7 @@ html, body {
   line-height: 1.4;
   transition: opacity 120ms ease-in-out;
 }
-.msg-action-pdf { min-width: 30px; }
+.msg-action-pdf { right: 38px; min-width: 30px; }
 .msg-action-copy {
   display: inline-flex;
   align-items: center;
