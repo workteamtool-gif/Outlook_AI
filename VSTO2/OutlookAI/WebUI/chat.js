@@ -33,7 +33,6 @@
   var $btnStop = document.getElementById('btnStop');
   var $btnClear = document.getElementById('btnClear');
   var $btnCopy = document.getElementById('btnCopy');
-  var $reasoning = document.getElementById('reasoningSelect');
   var $ctxSubject = document.getElementById('ctxSubject');
   var $ctxRecipients = document.getElementById('ctxRecipients');
   var $ctxThread = document.getElementById('ctxThread');
@@ -687,41 +686,8 @@
       });
     },
 
-    /**
-     * Populate the reasoning-effort dropdown based on the model the host
-     * is currently configured for. C# computes the list via
-     * Config.ReasoningEffortsForModel and pushes it here. Always keeps
-     * a leading "(from Settings)" option mapped to value="".
-     *
-     *  opts   - array of strings, e.g. ['Auto','Low','Medium','High','XHigh']
-     *           ('Auto' = let the model use its default reasoning).
-     *  selected - optional. Pre-selects the matching option (case-insensitive).
-     *             Pass '' to keep the current pick when it is still offered
-     *             (options are re-pushed when Settings changes the model).
-     */
-    setReasoningOptions: function(opts, selected) {
-      var previous = $reasoning.value;
-      while ($reasoning.firstChild) $reasoning.removeChild($reasoning.firstChild);
-      var def = document.createElement('option');
-      def.value = '';
-      def.textContent = '(from Settings)';
-      $reasoning.appendChild(def);
-      (opts || []).forEach(function(name) {
-        var el = document.createElement('option');
-        el.value = name;
-        el.textContent = name;
-        $reasoning.appendChild(el);
-      });
-      var wanted = selected || previous;
-      if (wanted) {
-        for (var i = 0; i < $reasoning.options.length; i++) {
-          if ($reasoning.options[i].value.toLowerCase() === String(wanted).toLowerCase()) {
-            $reasoning.selectedIndex = i;
-            break;
-          }
-        }
-      }
-    },
+    // Reasoning effort is always read from Settings (no per-turn dropdown).
+    setReasoningOptions: function() {},
 
     // Used by C# during dev to verify the bridge is live before
     // pushing real messages. Returns a string from JS that C# can
@@ -751,7 +717,7 @@
       type: 'send',
       payload: {
         text: text,
-        reasoning: $reasoning.value || null
+        reasoning: null
       }
     });
   }
