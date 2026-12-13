@@ -120,12 +120,16 @@ namespace OutlookAI.Tests.Services.QuickTools
         }
 
         [Fact]
-        public async Task PlanAsync_NotSignedIn_Throws()
+        public async Task PlanAsync_ProviderError_FallsBack()
         {
+            // There is no sign-in anymore; a provider failure (e.g. not
+            // configured) falls back to the unanalyzed plan like any error.
             var ai = new FakeAi();
-            ai.Answers.Enqueue(Throws(new NotSignedInException("not signed in", "Not signed in")));
+            ai.Answers.Enqueue(Throws(new InvalidOperationException("Custom LLM model is not configured. Open Settings to configure it.")));
 
-            await Assert.ThrowsAsync<NotSignedInException>(() => new PagePlanner(ai).PlanAsync(new byte[] { 1 }, CancellationToken.None));
+            var plan = await new PagePlanner(ai).PlanAsync(new byte[] { 1 }, CancellationToken.None);
+
+            Assert.False(plan.Analyzed);
         }
 
         [Fact]

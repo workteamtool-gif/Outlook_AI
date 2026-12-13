@@ -38,11 +38,6 @@ namespace OutlookAI.Tests.Services
             }
         }
 
-        private CodexAuthService CreateSignedOutAuth()
-        {
-            Directory.CreateDirectory(_dir);
-            return new CodexAuthService(Path.Combine(_dir, "auth.json"), new HttpClient(new FakeHttpMessageHandler()), ownsHttp: true);
-        }
 
         [Theory]
         [InlineData("https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions")]
@@ -105,12 +100,11 @@ namespace OutlookAI.Tests.Services
             Directory.CreateDirectory(_dir);
             var shared = Path.Combine(_dir, "shared.xml");
 
-            Config.LlmProvider = Config.ProviderCustom;
             Config.CustomBaseUrl = "http://localhost:11434/v1";
             Config.CustomApiKey = "secret-key";
             Config.CustomModel = "llama3.1";
 
-            var err = Config.SaveSettingsTo(shared, new[] { "LlmProvider", "CustomBaseUrl", "CustomApiKey", "CustomModel" });
+            var err = Config.SaveSettingsTo(shared, new[] { "CustomBaseUrl", "CustomApiKey", "CustomModel" });
             Assert.Null(err);
 
             // Clear API key (valid for local servers) and verify save persists empty value.
@@ -121,7 +115,6 @@ namespace OutlookAI.Tests.Services
             Config.ResetDefaults();
             Config.LoadConfigFromPaths(null, shared, null);
 
-            Assert.True(Config.IsCustomProvider);
             Assert.Equal("http://localhost:11434/v1", Config.CustomBaseUrl);
             Assert.Equal("", Config.CustomApiKey);
             Assert.Equal("llama3.1", Config.CustomModel);
@@ -130,9 +123,8 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
-        public async Task RunTurnAsync_CustomProvider_StreamsAndDispatchesToolCallsWithoutCodexAuth()
+        public async Task RunTurnAsync_StreamsAndDispatchesToolCalls()
         {
-            Config.LlmProvider = Config.ProviderCustom;
             Config.CustomBaseUrl = "https://custom.example.com/v1";
             Config.CustomApiKey = "sk-custom-123";
             Config.CustomModel = "my-custom-model";
@@ -147,9 +139,8 @@ namespace OutlookAI.Tests.Services
                 "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"world!\"}}]}\n\n" +
                 "data: [DONE]\n\n");
 
-            using (var auth = CreateSignedOutAuth())
             using (var http = new HttpClient(handler))
-            using (var chat = new CodexChatService(auth, http))
+            using (var chat = new CodexChatService(http))
             {
                 var ctx = new ConversationContext { SystemInstructions = "Be helpful." };
                 var toolHost = new StubToolHost();
@@ -179,9 +170,8 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
-        public async Task ProcessEmailAsync_CustomProvider_OmitsAuthHeaderWhenApiKeyEmpty()
+        public async Task ProcessEmailAsync_OmitsAuthHeaderWhenApiKeyEmpty()
         {
-            Config.LlmProvider = Config.ProviderCustom;
             Config.CustomBaseUrl = "http://localhost:11434/v1";
             Config.CustomApiKey = "";
             Config.CustomModel = "llama3.1";
@@ -189,9 +179,8 @@ namespace OutlookAI.Tests.Services
             var handler = new FakeHttpMessageHandler();
             handler.QueueJson(HttpStatusCode.OK, "{\"choices\":[{\"message\":{\"content\":\"Revised text.\"}}]}");
 
-            using (var auth = CreateSignedOutAuth())
             using (var http = new HttpClient(handler))
-            using (var chat = new CodexChatService(auth, http))
+            using (var chat = new CodexChatService(http))
             {
                 var reply = await chat.ProcessEmailAsync(CodexChatService.ActionType.Proofread, "Helo wrld");
                 Assert.Equal("Revised text.", reply);
@@ -200,9 +189,8 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
-        public async Task CompleteStructuredAsync_CustomProvider_ConvertsImagePartsAndResponseFormat()
+        public async Task CompleteStructuredAsync_ConvertsImagePartsAndResponseFormat()
         {
-            Config.LlmProvider = Config.ProviderCustom;
             Config.CustomBaseUrl = "https://custom.example.com/v1";
             Config.CustomApiKey = "sk-test";
             Config.CustomModel = "gpt-4o";
@@ -217,9 +205,8 @@ namespace OutlookAI.Tests.Services
             };
             var schema = new JObject(new JProperty("type", "object"));
 
-            using (var auth = CreateSignedOutAuth())
             using (var http = new HttpClient(handler))
-            using (var chat = new CodexChatService(auth, http))
+            using (var chat = new CodexChatService(http))
             {
                 var reply = await chat.CompleteStructuredAsync("sys", parts, "plan_schema", schema, "Auto", CancellationToken.None);
                 Assert.Equal("{\"ok\":true}", reply);

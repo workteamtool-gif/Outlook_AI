@@ -333,7 +333,6 @@
     <Compile Include="Services\Chat\ConversationStore.cs" />
     <Compile Include="Services\Chat\StopReason.cs" />
     <Compile Include="Services\Chat\TurnResult.cs" />
-    <Compile Include="Services\CodexAuthService.cs" />
     <Compile Include="Services\CodexBackendException.cs" />
     <Compile Include="Services\CodexChatService.cs" />
     <Compile Include="Services\CustomLlmEndpoint.cs" />
@@ -354,14 +353,6 @@
     <Compile Include="Services\IdResolver.cs" />
     <Compile Include="Services\IStructuredCompletion.cs" />
     <Compile Include="Services\IToolHost.cs" />
-    <Compile Include="Services\Models\BuiltInModelCatalog.cs" />
-    <Compile Include="Services\Models\CodexClientVersion.cs" />
-    <Compile Include="Services\Models\CodexModelsClient.cs" />
-    <Compile Include="Services\Models\ModelCatalog.cs" />
-    <Compile Include="Services\Models\ModelCatalogEntry.cs" />
-    <Compile Include="Services\Models\ModelCatalogJson.cs" />
-    <Compile Include="Services\Models\ModelCatalogStore.cs" />
-    <Compile Include="Services\Models\ModelCatalogUpdater.cs" />
     <Compile Include="Services\Models\ReasoningEffortNames.cs" />
     <Compile Include="Services\OutlookThreadMarshaller.cs" />
     <Compile Include="Services\OutlookToolHost.cs" />

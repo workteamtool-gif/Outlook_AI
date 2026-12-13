@@ -11,12 +11,9 @@ namespace OutlookAI.Services
     /// <summary>
     /// Speech-to-text via OpenAI Realtime WebSocket
     /// (<c>wss://api.openai.com/v1/realtime?model=&lt;voice-model&gt;</c>),
-    /// authenticated with the same ChatGPT OAuth <c>access_token</c> the
-    /// chat service uses. Replaces the legacy Whisper REST call.
-    ///
-    /// The OAuth bearer is accepted by the GA Realtime endpoint and bills
-    /// against the user's ChatGPT consumer subscription, matching the
-    /// pattern used in the AIReceptionist project.
+    /// authenticated with the custom provider API key
+    /// (<c>Config.CustomApiKey</c>). Replaces the legacy Whisper REST call
+    /// and the removed ChatGPT OAuth bearer path.
     /// </summary>
     public sealed class RealtimeVoiceService : IDisposable
     {
@@ -26,11 +23,8 @@ namespace OutlookAI.Services
         // and the format Realtime expects when input_audio_format = "pcm16".
         private const int AudioChunkBytes = 16 * 1024;
 
-        private readonly CodexAuthService _auth;
-
-        public RealtimeVoiceService(CodexAuthService auth)
+        public RealtimeVoiceService()
         {
-            _auth = auth ?? throw new ArgumentNullException(nameof(auth));
         }
 
         /// <summary>
@@ -41,20 +35,12 @@ namespace OutlookAI.Services
         {
             if (pcm == null) throw new ArgumentNullException(nameof(pcm));
 
-            string accessToken;
-            if (Config.IsCustomProvider)
+            if (string.IsNullOrWhiteSpace(Config.CustomApiKey))
             {
-                if (string.IsNullOrWhiteSpace(Config.CustomApiKey))
-                {
-                    throw new InvalidOperationException(
-                        "Voice transcription requires an API key in Custom LLM settings, or ChatGPT sign-in.");
-                }
-                accessToken = Config.CustomApiKey.Trim();
+                throw new InvalidOperationException(
+                    "Voice transcription requires an API key in Custom LLM settings.");
             }
-            else
-            {
-                accessToken = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            }
+            var accessToken = Config.CustomApiKey.Trim();
             var url = new Uri(RealtimeBaseUrl + "?model=" + Uri.EscapeDataString(Config.VoiceModel));
 
             using (var ws = new ClientWebSocket())

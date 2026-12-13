@@ -12,87 +12,50 @@ namespace OutlookAI
     public static class Config
     {
         // ============================================================
-        // CONFIGURATION DEFAULTS (v2 - ChatGPT OAuth)
+        // CONFIGURATION DEFAULTS (custom OpenAI-compatible provider only)
         // Loaded as defaults -> global config (Program Files; the only
-        // source of server fields such as CodexAuthPath) -> a per-user
+        // source of server fields such as VoiceModel) -> a per-user
         // AppData config -> the settings Settings saves for every user
-        // (ProgramData), later layers winning setting by setting. Legacy v1
+        // (ProgramData), later layers winning setting by setting. Legacy
         // elements (ApiKey, OpenAIApiKey, WhisperModel, TranscribeModel,
-        // MaxTokens, and Claude model names) are ignored if encountered.
+        // MaxTokens, Claude model names, and the removed ChatGPT OAuth /
+        // model settings LlmProvider, Model, CodexAuthPath,
+        // ModelCatalogClientVersion) are ignored if encountered.
         // ============================================================
 
         public const string DefaultAdminPassword = "admin";
         public const string DefaultVoiceModel = "gpt-realtime-1.5";
-        public const string DefaultCodexAuthPath = @"C:\ProgramData\OutlookAI\auth.json";
         public const string DefaultReasoningEffort = ReasoningEffortNames.Auto;
         public const bool DefaultWriteToolsEnabled = true;
         public const int DefaultMaxBulkExportRows = 2000;
-        public const string ProviderChatGpt = "chatgpt";
-        public const string ProviderCustom = "custom";
-        public const string DefaultLlmProvider = ProviderChatGpt;
         private const int MinBulkExportRows = 1;
         // Shared with the interactive export path so the two Excel exporters
         // can never produce workbooks of differing maximum size (#12.1).
         private const int MaxBulkExportRowsCeiling = Services.Tools.BulkExportRowCap.Max;
 
-        /// <summary>
-        /// Models and their reasoning efforts. Built-in until an admin runs
-        /// Settings → Update Models, then the cached models.json, loaded by
-        /// <see cref="LoadConfig"/> before the config layers (which validate
-        /// against it). <see cref="ResetDefaults"/> leaves it alone.
-        /// </summary>
-        public static ModelCatalog ModelCatalog { get; set; } = BuiltInModelCatalog.Instance;
-
-        // Test seam for retirement-date resolution.
-        internal static Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
-
         public static string AdminPassword { get; set; } = DefaultAdminPassword;
-        public static string CodexAuthPath { get; set; } = DefaultCodexAuthPath;
-        public static string LlmProvider { get; set; } = DefaultLlmProvider;
         public static string CustomBaseUrl { get; set; } = "";
         public static string CustomApiKey { get; set; } = "";
         public static string CustomModel { get; set; } = "";
-        // After ModelCatalog/Clock: static initializers run in textual order.
-        public static string Model { get; set; } = DefaultModel;
         public static string VoiceModel { get; set; } = DefaultVoiceModel;
-
-        public static bool IsCustomProvider =>
-            string.Equals(LlmProvider, ProviderCustom, StringComparison.OrdinalIgnoreCase);
 
         public static bool IsCustomProviderConfigured()
         {
-            return IsCustomProvider
-                && !string.IsNullOrWhiteSpace(CustomBaseUrl)
+            return !string.IsNullOrWhiteSpace(CustomBaseUrl)
                 && !string.IsNullOrWhiteSpace(CustomModel)
                 && Uri.TryCreate(CustomBaseUrl.Trim(), UriKind.Absolute, out var uri)
                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
         }
 
-        /// <summary>The catalog's first listed model that hasn't retired.</summary>
-        public static string DefaultModel => ModelCatalog.DefaultModelAt(Clock());
+        /// <summary>The model requests are sent with.</summary>
+        public static string EffectiveModel => (CustomModel ?? "").Trim();
 
         /// <summary>
-        /// The model requests are sent with: <see cref="CustomModel"/> when
-        /// using a custom provider, otherwise <see cref="Model"/> unless the
-        /// catalog says it has retired (then its upgrade target) or no longer
-        /// offers it (then <see cref="DefaultModel"/>). The saved
-        /// <see cref="Model"/> is never rewritten.
-        /// </summary>
-        public static string EffectiveModel => IsCustomProvider && !string.IsNullOrWhiteSpace(CustomModel)
-            ? CustomModel.Trim()
-            : ModelCatalog.ResolveEffectiveModel(Model, Clock());
-
-        /// <summary>
-        /// Optional client_version for the model-catalog request (Program Files
-        /// config.xml only). Blank = track the latest Codex CLI release.
-        /// </summary>
-        public static string ModelCatalogClientVersion { get; set; } = "";
-
-        /// <summary>
-        /// Default reasoning effort sent to the Codex backend on each turn:
-        /// "Auto" or an effort some catalog model offers. "Auto" (formerly
-        /// "None") omits the reasoning block so the model's default applies.
-        /// Per-turn overrides via <c>ConversationContext.ReasoningEffortOverride</c>.
+        /// Default reasoning effort sent to the provider on each turn:
+        /// "Auto" or one of <see cref="ReasoningEffortNames.All"/>. "Auto"
+        /// (formerly "None") omits the reasoning field so the model's default
+        /// applies. Per-turn overrides via
+        /// <c>ConversationContext.ReasoningEffortOverride</c>.
         /// </summary>
         public static string ReasoningEffort { get; set; } = DefaultReasoningEffort;
 
@@ -136,8 +99,8 @@ namespace OutlookAI
             new HashSet<string>(AllWriteTools, StringComparer.Ordinal);
 
         /// <summary>
-        /// Raised on the UI thread after Settings saves AI settings or refreshes
-        /// the model catalog, so open panes re-read their reasoning options.
+        /// Raised on the UI thread after Settings saves AI settings, so open
+        /// panes re-read their reasoning options.
         /// </summary>
         public static event EventHandler AiSettingsChanged;
 
@@ -160,14 +123,19 @@ namespace OutlookAI
         }
 
         /// <summary>
-        /// Reasoning-effort options for <paramref name="model"/> from the
-        /// catalog: <c>Auto</c> first, then the efforts that model accepts
-        /// (e.g. gpt-5.5 has neither Minimal nor Max). The wire value comes
-        /// from <see cref="ModelCatalog.ResolveWireEffort"/>.
+        /// Reasoning-effort options offered for every model: the generic
+        /// <see cref="ReasoningEffortNames.All"/> list. The model parameter is
+        /// kept for call-site compatibility; there is no per-model catalog.
         /// </summary>
         public static string[] ReasoningEffortsForModel(string model)
         {
-            return ModelCatalog.EffortsFor(model);
+            return ReasoningEffortNames.All;
+        }
+
+        /// <summary>Wire value for an effort, or null for Auto (omit).</summary>
+        public static string ResolveWireEffort(string effort)
+        {
+            return ReasoningEffortNames.ToWireValue(effort);
         }
 
         // ============================================================
@@ -208,16 +176,12 @@ namespace OutlookAI
 
         public static void LoadConfig()
         {
-            ModelCatalog = LoadModelCatalog();
             LoadConfigFromPaths(GlobalConfigFilePath, SharedConfigFilePath, UserConfigFilePath);
         }
 
         /// <summary>
-        /// Re-applies the three config.xml layers against the current
-        /// <see cref="ModelCatalog"/>. Called when Settings opens (so it starts
-        /// from what is saved now), after a failed save, and after Update Models
-        /// (values the previous catalog rejected, e.g. a new model named in
-        /// config.xml, may be valid now).
+        /// Re-applies the three config.xml layers. Called when Settings opens
+        /// (so it starts from what is saved now) and after a failed save.
         /// </summary>
         public static void ReloadConfigFiles()
         {
@@ -242,33 +206,10 @@ namespace OutlookAI
             }
         }
 
-        // The cached models.json, unless this build's own list is newer (e.g.
-        // an update shipped retirement dates the cache predates).
-        private static ModelCatalog LoadModelCatalog()
-        {
-            ModelCatalog cached = null;
-            try
-            {
-                cached = new ModelCatalogStore().Load();
-            }
-            catch (Exception ex)
-            {
-                OutlookAI.Diagnostics.TraceLog.Write("Model catalog load failed: " + ex.Message, "Config");
-            }
-            var chosen = ModelCatalog.Newest(cached, BuiltInModelCatalog.Instance);
-            OutlookAI.Diagnostics.TraceLog.Write(
-                "Model catalog: " + (chosen.IsBuiltIn ? "built-in" : "models.json") + ", "
-                + chosen.ListedSlugs.Count + " listed models as of "
-                + (chosen.FetchedAt.HasValue ? chosen.FetchedAt.Value.ToString("o") : "?")
-                + " (client_version " + chosen.ClientVersion + ")",
-                "Config");
-            return chosen;
-        }
-
         // Test seam: explicit paths so we don't touch Program Files /
         // ProgramData / AppData during unit tests. The layers merge into a
         // scratch copy that is published at the end, so a request built while
-        // Update Models reloads the files never sees transient defaults.
+        // Settings reloads the files never sees transient defaults.
         public static void LoadConfigFromPaths(string globalConfigPath, string sharedConfigPath, string userConfigPath)
         {
             bool complete;
@@ -301,44 +242,28 @@ namespace OutlookAI
             Apply(Values.Defaults());
         }
 
-        /// <summary>
-        /// Every &lt;Model&gt; the config layers named at the last load, in load
-        /// order, including ones the catalog rejected. Update Models keeps these
-        /// alive when a filtered model list leaves them out.
-        /// </summary>
-        public static IReadOnlyList<string> ModelsNamedInConfig { get; private set; } = new string[0];
-
         // Scratch copy of the loadable settings (see LoadConfigFromPaths).
         private sealed class Values
         {
             public string AdminPassword;
-            public string CodexAuthPath;
-            public string LlmProvider;
             public string CustomBaseUrl;
             public string CustomApiKey;
             public string CustomModel;
-            public string Model;
             public string VoiceModel;
-            public string ModelCatalogClientVersion;
             public string ReasoningEffort;
             public bool WriteToolsEnabled;
             public int MaxBulkExportRows;
             public HashSet<string> EnabledWriteTools;
-            public readonly List<string> ModelsNamed = new List<string>();
 
             public static Values Defaults()
             {
                 return new Values
                 {
                     AdminPassword = DefaultAdminPassword,
-                    CodexAuthPath = DefaultCodexAuthPath,
-                    LlmProvider = DefaultLlmProvider,
                     CustomBaseUrl = "",
                     CustomApiKey = "",
                     CustomModel = "",
-                    Model = DefaultModel,
                     VoiceModel = DefaultVoiceModel,
-                    ModelCatalogClientVersion = "",
                     ReasoningEffort = DefaultReasoningEffort,
                     WriteToolsEnabled = DefaultWriteToolsEnabled,
                     MaxBulkExportRows = DefaultMaxBulkExportRows,
@@ -350,19 +275,14 @@ namespace OutlookAI
         private static void Apply(Values values)
         {
             AdminPassword = values.AdminPassword;
-            CodexAuthPath = values.CodexAuthPath;
-            LlmProvider = values.LlmProvider;
             CustomBaseUrl = values.CustomBaseUrl;
             CustomApiKey = values.CustomApiKey;
             CustomModel = values.CustomModel;
-            Model = values.Model;
             VoiceModel = values.VoiceModel;
-            ModelCatalogClientVersion = values.ModelCatalogClientVersion;
             ReasoningEffort = values.ReasoningEffort;
             WriteToolsEnabled = values.WriteToolsEnabled;
             MaxBulkExportRows = values.MaxBulkExportRows;
             EnabledWriteTools = values.EnabledWriteTools;
-            ModelsNamedInConfig = values.ModelsNamed.AsReadOnly();
         }
 
         // False when the file may exist but couldn't be read. Only "not found"
@@ -388,21 +308,21 @@ namespace OutlookAI
                 }
 
                 // User-tunable fields (AdminPassword, ReasoningEffort, write
-                // tools, Model) are read from every layer; a later layer wins.
-                // Settings saves them via SaveSettings.
+                // tools, custom provider) are read from every layer; a later
+                // layer wins. Settings saves them via SaveSettings.
                 var adminPassword = root.Element("AdminPassword");
                 if (adminPassword != null && !string.IsNullOrEmpty(adminPassword.Value))
                 {
                     values.AdminPassword = adminPassword.Value;
                 }
 
-                // "Auto" (or its old name "None") or any effort some catalog
-                // model accepts (e.g. "Max"), stored in canonical casing;
-                // anything else keeps the prior value.
+                // "Auto" (or its old name "None") or any generic effort
+                // (e.g. "Max"), stored in canonical casing; anything else
+                // keeps the prior value.
                 var reasoningEffort = root.Element("ReasoningEffort");
                 if (reasoningEffort != null && !string.IsNullOrWhiteSpace(reasoningEffort.Value))
                 {
-                    var normalized = ModelCatalog.NormalizeEffort(reasoningEffort.Value);
+                    var normalized = ReasoningEffortNames.NormalizeEffort(reasoningEffort.Value);
                     if (normalized != null)
                     {
                         values.ReasoningEffort = normalized;
@@ -423,36 +343,6 @@ namespace OutlookAI
                 if (enabledWriteTools != null)
                 {
                     values.EnabledWriteTools = ParseWriteTools(enabledWriteTools.Value);
-                }
-
-                // Model is set in Settings; a later layer wins (see
-                // LoadConfigFromPaths). Names the model catalog doesn't know
-                // (typos, Claude-era v1 values, retired models) fall back to
-                // whatever was already set; hidden catalog models are accepted
-                // when set explicitly.
-                var model = root.Element("Model");
-                if (model != null && !string.IsNullOrWhiteSpace(model.Value))
-                {
-                    values.ModelsNamed.Add(model.Value.Trim());
-                    var entry = ModelCatalog.Find(model.Value);
-                    if (entry != null)
-                    {
-                        values.Model = entry.Slug;
-                    }
-                    else
-                    {
-                        TraceIgnored("Model", model.Value, filePath);
-                    }
-                }
-
-                var llmProvider = root.Element("LlmProvider");
-                if (llmProvider != null && !string.IsNullOrWhiteSpace(llmProvider.Value))
-                {
-                    var normalizedProvider = NormalizeProvider(llmProvider.Value);
-                    if (normalizedProvider != null)
-                    {
-                        values.LlmProvider = normalizedProvider;
-                    }
                 }
 
                 var customBaseUrl = root.Element("CustomBaseUrl");
@@ -478,22 +368,10 @@ namespace OutlookAI
                     return true;
                 }
 
-                var codexAuthPath = root.Element("CodexAuthPath");
-                if (codexAuthPath != null && !string.IsNullOrWhiteSpace(codexAuthPath.Value))
-                {
-                    values.CodexAuthPath = codexAuthPath.Value;
-                }
-
                 var voiceModel = root.Element("VoiceModel");
                 if (voiceModel != null && !string.IsNullOrWhiteSpace(voiceModel.Value))
                 {
                     values.VoiceModel = voiceModel.Value;
-                }
-
-                var catalogClientVersion = root.Element("ModelCatalogClientVersion");
-                if (catalogClientVersion != null && !string.IsNullOrWhiteSpace(catalogClientVersion.Value))
-                {
-                    values.ModelCatalogClientVersion = catalogClientVersion.Value.Trim();
                 }
 
                 var maxBulkExportRows = root.Element("MaxBulkExportRows");
@@ -553,28 +431,19 @@ namespace OutlookAI
                 StringComparer.Ordinal);
         }
 
-        // Values from a config.xml the model catalog doesn't know are dropped;
+        // Values from a config.xml that aren't recognized efforts are dropped;
         // leave a trail so a "my setting didn't stick" report is diagnosable.
         private static void TraceIgnored(string element, string value, string filePath)
         {
             OutlookAI.Diagnostics.TraceLog.Write(
                 "Config: ignoring <" + element + ">" + value.Trim() + "</" + element + "> in " + filePath
-                + " (not offered by the " + (ModelCatalog.IsBuiltIn ? "built-in" : "cached") + " model list)",
+                + " (not a recognized reasoning effort)",
                 "Config");
-        }
-
-        internal static string NormalizeProvider(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return null;
-            var trimmed = value.Trim();
-            if (string.Equals(trimmed, ProviderChatGpt, StringComparison.OrdinalIgnoreCase)) return ProviderChatGpt;
-            if (string.Equals(trimmed, ProviderCustom, StringComparison.OrdinalIgnoreCase)) return ProviderCustom;
-            return null;
         }
 
         /// <summary>The settings Settings saves, as named in config.xml.</summary>
         internal static readonly string[] SavedSettingNames =
-            { "AdminPassword", "LlmProvider", "CustomBaseUrl", "CustomApiKey", "CustomModel", "Model", "ReasoningEffort", "WriteToolsEnabled", "EnabledWriteTools" };
+            { "AdminPassword", "CustomBaseUrl", "CustomApiKey", "CustomModel", "ReasoningEffort", "WriteToolsEnabled", "EnabledWriteTools" };
 
         private static readonly TimeSpan SaveLockTimeout = TimeSpan.FromSeconds(5);
 
@@ -756,11 +625,9 @@ namespace OutlookAI
             switch (name)
             {
                 case "AdminPassword": return new XElement(name, AdminPassword);
-                case "LlmProvider": return new XElement(name, LlmProvider ?? DefaultLlmProvider);
                 case "CustomBaseUrl": return new XElement(name, CustomBaseUrl ?? "");
                 case "CustomApiKey": return new XElement(name, CustomApiKey ?? "");
                 case "CustomModel": return new XElement(name, CustomModel ?? "");
-                case "Model": return new XElement(name, Model);
                 case "ReasoningEffort": return new XElement(name, ReasoningEffortNames.ToConfigValue(ReasoningEffort));
                 case "WriteToolsEnabled": return new XElement(name, WriteToolsEnabled);
                 case "EnabledWriteTools": return new XElement(name, string.Join(",", EnabledWriteTools ?? new HashSet<string>()));

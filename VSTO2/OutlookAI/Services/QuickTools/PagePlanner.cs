@@ -91,10 +91,6 @@ namespace OutlookAI.Services.QuickTools
                     }
                 }
             }
-            catch (NotSignedInException)
-            {
-                throw;
-            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;

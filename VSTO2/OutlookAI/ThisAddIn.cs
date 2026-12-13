@@ -11,7 +11,6 @@ namespace OutlookAI
 {
     public partial class ThisAddIn
     {
-        public CodexAuthService AuthService { get; private set; }
         public CodexChatService ChatService { get; private set; }
         public RealtimeVoiceService VoiceService { get; private set; }
         public OutlookThreadMarshaller OutlookMarshaller { get; private set; }
@@ -54,9 +53,8 @@ namespace OutlookAI
 
             try
             {
-                AuthService = new CodexAuthService(Config.CodexAuthPath);
-                ChatService = new CodexChatService(AuthService);
-                VoiceService = new RealtimeVoiceService(AuthService);
+                ChatService = new CodexChatService();
+                VoiceService = new RealtimeVoiceService();
 
                 // SynchronizationContext captured on the Outlook UI thread.
                 // Forms apps install a WindowsFormsSynchronizationContext per
@@ -121,7 +119,6 @@ namespace OutlookAI
 
                 VoiceService?.Dispose();
                 ChatService?.Dispose();
-                AuthService?.Dispose();
             }
             catch (Exception ex)
             {
@@ -265,7 +262,7 @@ namespace OutlookAI
             using (TraceLog.Scope("ShowSettings", "ThisAddIn"))
                 try
                 {
-                    SettingsForm.Open(AuthService);
+                    SettingsForm.Open();
                 }
                 catch (Exception ex)
                 {

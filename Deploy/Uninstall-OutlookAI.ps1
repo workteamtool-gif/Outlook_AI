@@ -7,15 +7,13 @@
     Removes:
       - HKLM Outlook add-in registration (64-bit + WOW6432Node)
       - C:\Program Files\OutlookAI install directory
-      - C:\ProgramData\OutlookAI\auth.json + sidecar refresh lock
-        (clears the shared ChatGPT OAuth credentials)
+      - any leftover ChatGPT OAuth credential files from older versions
+        (auth.json + sidecar files) in C:\ProgramData\OutlookAI
 
     Preserves:
       - C:\ProgramData\OutlookAI\Backups (v1 config rollback artifacts)
 
-    Phase 1 does NOT perform server-side OAuth token revocation. To
-    fully revoke credentials with OpenAI, sign the account out from
-    https://chatgpt.com/#settings or rotate by signing in fresh.
+    Server-wide settings (config.xml) are left in place.
 
     Run as Administrator.
 
@@ -65,8 +63,8 @@ if (Test-Path $InstallPath) {
 }
 Write-Host "  Done." -ForegroundColor Green
 
-# --- 3. Local OAuth credentials (preserve Backups) -----------------------
-Write-Host "[3/3] Removing local OAuth credentials (preserving Backups)..." -ForegroundColor Yellow
+# --- 3. Leftover local OAuth credentials (preserve Backups) ----------------
+Write-Host "[3/3] Removing leftover OAuth credential files (preserving Backups)..." -ForegroundColor Yellow
 $authFile  = Join-Path $ProgramDataPath "auth.json"
 $lockFile  = Join-Path $ProgramDataPath "auth.json.refresh.lock"
 $tempFile  = Join-Path $ProgramDataPath "auth.json.tmp"
@@ -86,8 +84,6 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Users will need to restart Outlook for changes to take effect." -ForegroundColor White
 Write-Host ""
-Write-Host "NOTE: Phase 1 does not revoke OAuth tokens server-side." -ForegroundColor Yellow
-Write-Host "      To fully revoke, sign the ChatGPT account out at" -ForegroundColor Yellow
-Write-Host "      https://chatgpt.com/#settings or rotate the credential" -ForegroundColor Yellow
-Write-Host "      by signing in again on a fresh install." -ForegroundColor Yellow
+Write-Host "NOTE: server-wide settings in C:\ProgramData\OutlookAI\config.xml" -ForegroundColor Yellow
+Write-Host "      were left in place. Delete that file to reset them." -ForegroundColor Yellow
 Write-Host ""

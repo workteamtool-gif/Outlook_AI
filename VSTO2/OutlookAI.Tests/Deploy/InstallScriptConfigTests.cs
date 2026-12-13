@@ -17,8 +17,8 @@ namespace OutlookAI.Tests.Deploy
     /// </summary>
     public class InstallScriptConfigTests
     {
-        private const string AuthPath = @"C:\ProgramData\OutlookAI\auth.json";
-
+        // An early-v2 global file as older builds wrote it. CodexAuthPath and
+        // <Model> are legacy elements now: kept byte-for-byte, ignored by the add-in.
         private const string EarlyV2Global =
             @"<Config><AdminPassword>a</AdminPassword><CodexAuthPath>C:\ProgramData\OutlookAI\auth.json</CodexAuthPath>"
             + "<Model>gpt-5.5</Model><VoiceModel>gpt-realtime-1.5</VoiceModel><MaxTokens>65536</MaxTokens></Config>";
@@ -134,8 +134,7 @@ namespace OutlookAI.Tests.Deploy
                     .AppendLine("$SourcePath = " + PsQuote(SourcePath))
                     .AppendLine("$UsersRoot = " + PsQuote(UsersRoot))
                     .AppendLine("$ProgramDataPath = " + PsQuote(ProgramDataPath))
-                    .AppendLine("$AuthFilePath = " + PsQuote(AuthPath))
-                    .AppendLine("$Timestamp = '20260922-120000'");
+                        .AppendLine("$Timestamp = '20260922-120000'");
                 foreach (var item in stepsAndCode)
                 {
                     int step;
@@ -173,7 +172,7 @@ namespace OutlookAI.Tests.Deploy
                 "'v2-settings=' + (Test-OutlookAIV1Config ([xml]'<Config><AdminPassword>a</AdminPassword><Model>gpt-5.5</Model><ReasoningEffort>Medium</ReasoningEffort><WriteToolsEnabled>true</WriteToolsEnabled><EnabledWriteTools>outlook_create_draft</EnabledWriteTools></Config>'))",
                 "'v2-password-only=' + (Test-OutlookAIV1Config ([xml]'<Config><AdminPassword>a</AdminPassword></Config>'))",
                 "'v2-early-global=' + (Test-OutlookAIV1Config ([xml]'" + EarlyV2Global + "'))",
-                // Early v2 with CodexAuthPath removed by hand: MaxTokens alone isn't v1.
+                // Early v2 without the legacy elements: MaxTokens alone isn't v1.
                 "'v2-early-no-authpath=' + (Test-OutlookAIV1Config ([xml]'<Config><AdminPassword>a</AdminPassword><Model>gpt-5.5</Model><MaxTokens>65536</MaxTokens><MaxBulkExportRows>500</MaxBulkExportRows></Config>'))",
                 "'maxtokens-only=' + (Test-OutlookAIV1Config ([xml]'<Config><AdminPassword>a</AdminPassword><MaxTokens>65536</MaxTokens></Config>'))",
                 // v1 leftovers next to v2 settings: kept as v2.
@@ -195,7 +194,7 @@ namespace OutlookAI.Tests.Deploy
         }
 
         [Fact]
-        public void GlobalConfig_AV2FileWithAnAuthPath_IsKeptAsIs()
+        public void GlobalConfig_AV2File_IsKeptAsIs()
         {
             var r = RunInstallerHelpers(string.Join("\n",
                 "$previous = [Text.Encoding]::UTF8.GetBytes(\"<Config>`r`n    <AdminPassword>s3cret</AdminPassword>`r`n    <CodexAuthPath>D:\\auth\\auth.json</CodexAuthPath>`r`n    <VoiceModel>gpt-realtime-2</VoiceModel>`r`n    <MaxBulkExportRows>500</MaxBulkExportRows>`r`n</Config>`r`n\")",
@@ -207,18 +206,13 @@ namespace OutlookAI.Tests.Deploy
         }
 
         [Fact]
-        public void GlobalConfig_AddsAMissingAuthPath_AndKeepsTheRest()
+        public void GlobalConfig_AV2FileWithoutLegacyElements_IsKeptAsIs()
         {
             var r = RunInstallerHelpers(string.Join("\n",
                 "$previous = [Text.Encoding]::UTF8.GetBytes('<Config><AdminPassword>s3cret</AdminPassword><Model>gpt-5.5</Model><VoiceModel>gpt-realtime-2</VoiceModel><MaxTokens>65536</MaxTokens><MaxBulkExportRows>750</MaxBulkExportRows></Config>')",
-                "$out = [xml](Get-OutlookAIGlobalConfig -PreviousBytes $previous)",
-                "foreach ($name in 'CodexAuthPath', 'AdminPassword', 'Model', 'VoiceModel', 'MaxBulkExportRows') { $name + '=' + $out.DocumentElement.SelectSingleNode($name).InnerText }"));
+                "'keep=' + ($null -eq (Get-OutlookAIGlobalConfig -PreviousBytes $previous))"));
 
-            Assert.Equal(AuthPath, r["CodexAuthPath"]);
-            Assert.Equal("s3cret", r["AdminPassword"]);
-            Assert.Equal("gpt-5.5", r["Model"]);
-            Assert.Equal("gpt-realtime-2", r["VoiceModel"]);
-            Assert.Equal("750", r["MaxBulkExportRows"]);
+            Assert.Equal("True", r["keep"]);
         }
 
         [Fact]
@@ -249,10 +243,10 @@ namespace OutlookAI.Tests.Deploy
                 "'no-file=' + (Describe (Get-OutlookAIGlobalConfig -PreviousBytes $null -BackupBytes $null))"));
 
             // Only the AdminPassword comes from a v1 file: no v1 keys or Claude model.
-            Assert.Equal(@"AdminPassword:old&pw|CodexAuthPath:" + AuthPath, r["v1"]);
-            Assert.Equal(@"AdminPassword:admin|CodexAuthPath:" + AuthPath, r["v1-blank-password"]);
-            Assert.Equal(@"AdminPassword:admin|CodexAuthPath:" + AuthPath, r["empty-file"]);
-            Assert.Equal(@"AdminPassword:admin|CodexAuthPath:" + AuthPath, r["no-file"]);
+            Assert.Equal(@"AdminPassword:old&pw", r["v1"]);
+            Assert.Equal(@"AdminPassword:admin", r["v1-blank-password"]);
+            Assert.Equal(@"AdminPassword:admin", r["empty-file"]);
+            Assert.Equal(@"AdminPassword:admin", r["no-file"]);
         }
 
         [Fact]
@@ -267,12 +261,12 @@ namespace OutlookAI.Tests.Deploy
                 "'not-config=' + (FromBackup '<Settings><AdminPassword>s3cret</AdminPassword><Model>gpt-6-sol</Model></Settings>')",
                 "'not-xml=' + (FromBackup '<Config><AdminPassword>s3c')"));
 
-            // Backups is writable by any signed-in user, so only these three fields come from it.
-            Assert.Equal(@"AdminPassword:s3cret|CodexAuthPath:" + AuthPath + "|Model:gpt-6-sol|ModelCatalogClientVersion:0.160.0", r["v2"]);
-            Assert.Equal(@"AdminPassword:v1pw|CodexAuthPath:" + AuthPath, r["v1"]);
-            Assert.Equal(@"AdminPassword:from<backup>&|CodexAuthPath:" + AuthPath, r["odd-shapes"]);
-            Assert.Equal(@"AdminPassword:admin|CodexAuthPath:" + AuthPath, r["not-config"]);
-            Assert.Equal(@"AdminPassword:admin|CodexAuthPath:" + AuthPath, r["not-xml"]);
+            // Backups is writable by any signed-in user, so only the AdminPassword comes from it.
+            Assert.Equal(@"AdminPassword:s3cret", r["v2"]);
+            Assert.Equal(@"AdminPassword:v1pw", r["v1"]);
+            Assert.Equal(@"AdminPassword:from<backup>&", r["odd-shapes"]);
+            Assert.Equal(@"AdminPassword:admin", r["not-config"]);
+            Assert.Equal(@"AdminPassword:admin", r["not-xml"]);
         }
 
         [Fact]
@@ -319,20 +313,21 @@ namespace OutlookAI.Tests.Deploy
         }
 
         [Fact]
-        public void Update_AddsAMissingAuthPath_WrittenSoTheAddInReadsTheSamePassword()
+        public void Update_AV2Config_IsKeptAsIs()
         {
             using (var sandbox = new InstallSandbox())
             {
                 File.WriteAllBytes(sandbox.ConfigPath, Windows1252.GetBytes(
-                    "<?xml version=\"1.0\" encoding=\"windows-1252\"?><Config><AdminPassword>p\u00E4ss</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows></Config>"));
+                    "<?xml version=\"1.0\" encoding=\"windows-1252\"?><Config><AdminPassword>p\u00E4ss</AdminPassword><Model>gpt-5.5</Model><MaxBulkExportRows>750</MaxBulkExportRows></Config>"));
 
                 var r = sandbox.Run("1", "2", "5");
 
                 var root = XDocument.Load(sandbox.ConfigPath).Root;   // how Config.cs reads it
                 Assert.Equal("p\u00E4ss", root.Element("AdminPassword").Value);
                 Assert.Equal("750", root.Element("MaxBulkExportRows").Value);
-                Assert.Equal(AuthPath, root.Element("CodexAuthPath").Value);
-                Assert.Equal("config.xml", r["left"]);   // the staged config.xml.new was swapped in
+                Assert.Equal("gpt-5.5", root.Element("Model").Value);   // legacy element kept, ignored by the add-in
+                Assert.Null(root.Element("CodexAuthPath"));            // nothing is added anymore
+                Assert.Equal("config.xml", r["left"]);
             }
         }
 
@@ -398,7 +393,7 @@ namespace OutlookAI.Tests.Deploy
             using (var sandbox = new InstallSandbox())
             {
                 var newFile = Encoding.UTF8.GetBytes(newFileComplete
-                    ? "<Config><AdminPassword>s3cret</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows><CodexAuthPath>C:\\x\\auth.json</CodexAuthPath></Config>"
+                    ? "<Config><AdminPassword>s3cret</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows><CustomModel>test-model</CustomModel></Config>"
                     : "<Config><AdminPassword>s3c");
                 var oldFile = Encoding.UTF8.GetBytes("<Config><AdminPassword>s3cret</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows></Config>");
                 File.WriteAllBytes(sandbox.ConfigPath + ".new", newFile);
@@ -443,11 +438,9 @@ namespace OutlookAI.Tests.Deploy
 
                 var r = sandbox.Run("1", "2", "5");
 
-                Assert.Equal(new[] { "AdminPassword", "CodexAuthPath", "Model" }, ElementNames(sandbox.ConfigPath));
+                Assert.Equal(new[] { "AdminPassword" }, ElementNames(sandbox.ConfigPath));
                 var root = XDocument.Load(sandbox.ConfigPath).Root;
                 Assert.Equal("newest", root.Element("AdminPassword").Value);
-                Assert.Equal(AuthPath, root.Element("CodexAuthPath").Value);
-                Assert.Equal("gpt-6-sol", root.Element("Model").Value);
                 Assert.Equal("config.xml", r["left"]);
             }
         }
@@ -464,7 +457,7 @@ namespace OutlookAI.Tests.Deploy
                 var r = sandbox.Run("1", "2", "try { . (Get-InstallerStep 5) | Out-Null; 'step5=ok' } catch { 'step5=failed' }");
 
                 Assert.Equal("ok", r["step5"]);
-                Assert.Equal(new[] { "AdminPassword", "CodexAuthPath" }, ElementNames(sandbox.ConfigPath));
+                Assert.Equal(new[] { "AdminPassword" }, ElementNames(sandbox.ConfigPath));
                 Assert.Equal("admin", XDocument.Load(sandbox.ConfigPath).Root.Element("AdminPassword").Value);
             }
         }
@@ -478,7 +471,7 @@ namespace OutlookAI.Tests.Deploy
 
                 var r = sandbox.Run("1", "2", "5");
 
-                Assert.Equal(new[] { "AdminPassword", "CodexAuthPath" }, ElementNames(sandbox.ConfigPath));
+                Assert.Equal(new[] { "AdminPassword" }, ElementNames(sandbox.ConfigPath));
                 Assert.Equal("admin", XDocument.Load(sandbox.ConfigPath).Root.Element("AdminPassword").Value);
                 Assert.Equal("config.xml", r["left"]);
             }

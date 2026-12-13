@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using OutlookAI.Services;
@@ -23,15 +22,14 @@ namespace OutlookAI.Tests.Services.QuickTools
         public async Task Live_FindsTheCornersOfAPhotographedPage()
         {
             if (Environment.GetEnvironmentVariable("OUTLOOKAI_LIVE_TESTS") != "1") return;
-            var authPath = Environment.GetEnvironmentVariable("OUTLOOKAI_LIVE_AUTH")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "auth.json");
-            Config.Model = "gpt-5.6-sol";
+            Config.CustomBaseUrl = Environment.GetEnvironmentVariable("OUTLOOKAI_LIVE_BASE_URL") ?? "https://api.openai.com/v1";
+            Config.CustomApiKey = Environment.GetEnvironmentVariable("OUTLOOKAI_LIVE_API_KEY") ?? "";
+            Config.CustomModel = Environment.GetEnvironmentVariable("OUTLOOKAI_LIVE_MODEL") ?? "gpt-5.6-sol";
             var corners = new[] { new PointD(470, 140), new PointD(1150, 190), new PointD(1290, 1080), new PointD(330, 1010) };
 
             using (var page = SyntheticPages.Page(850, 1100, SyntheticPages.DimPaper, SyntheticPages.DimInk, marker: true))
             using (var photo = SyntheticPages.Photograph(page, 1600, 1200, corners, SyntheticPages.Desk))
-            using (var auth = new CodexAuthService(authPath))
-            using (var chat = new CodexChatService(auth))
+            using (var chat = new CodexChatService())
             {
                 var plan = await new PagePlanner(chat).PlanAsync(PagePlanner.PrepareForAi(photo), CancellationToken.None);
 

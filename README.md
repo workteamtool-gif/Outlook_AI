@@ -7,16 +7,18 @@
 The free open-source alternative to **GPT for Outlook**, **Mailbutler**,
 **Lavender**, **Compose AI**, **OtterMail**, **Boomerang Respondable**,
 **Mailmaestro**, **EmailTree**, **SaneBox AI**, and **Spike Magic AI** —
-running inside Microsoft Outlook desktop and billed against your **own
-ChatGPT subscription**. No per-seat fee, no proxy server, no data sent through
-a third party.
+running inside Microsoft Outlook desktop and billed against **your own
+OpenAI-compatible provider** (your API key, a local server, any endpoint
+you configure). No per-seat fee, no proxy server, no data sent through a
+third party.
 
 ## TL;DR
 
 OutlookAI is a free, open-source Outlook AI add-in that replaces the paid
-"AI for Outlook" market. Sign in once with your own ChatGPT Plus or Pro
-account; OutlookAI runs entirely inside your Outlook process — no proxy, no
-SaaS middleware, no telemetry. You get:
+"AI for Outlook" market. Point it at any OpenAI-compatible provider with
+your own API key (or a local server with none); OutlookAI runs entirely
+inside your Outlook process — no proxy, no SaaS middleware, no telemetry.
+You get:
 
 - **Chat** in the compose pane: WebView2 surface with streaming, multi-round
   tool dispatch, model + reasoning-effort picker.
@@ -29,9 +31,9 @@ SaaS middleware, no telemetry. You get:
   `Open` / `Show in folder`.
 - **16 Outlook tools** the model can call (12 always on + 4 admin-gated
   safe writes; no send / delete / move tools by design).
-- **Voice transcription** from the same ChatGPT credential.
-- **In-app updates and a live model list**: admins install new releases and
-  refresh the models ChatGPT offers from Settings, no reinstall needed.
+- **Voice transcription** with the same provider API key.
+- **In-app updates**: admins install new releases from Settings, no manual
+  reinstall needed.
 - Open source under MIT, fork-friendly, auditable end-to-end.
 
 ## What you get
@@ -120,9 +122,8 @@ the model can call.
 ### 🎙 Voice
 
 The mic button opens a Realtime WebSocket at
-`wss://api.openai.com/v1/realtime?model=gpt-realtime-1.5` using the same OAuth
-token. Transcription lands back in the prompt textbox. No separate Whisper
-API key.
+`wss://api.openai.com/v1/realtime?model=gpt-realtime-1.5` using the provider
+API key from Settings. Transcription lands back in the prompt textbox.
 
 ### ⚙️ Settings
 
@@ -133,16 +134,12 @@ in Settings after your first sign-in, since anyone who knows it can change
 these settings. Its choices apply to every user on the machine (saved in
 `C:\ProgramData\OutlookAI\config.xml`):
 
-- ChatGPT account: Sign In / Sign Out / Refresh.
-- Model picker driven by the model catalog ChatGPT publishes for your
-  account. **Update Models** fetches the current list and each model's
-  supported reasoning efforts, so new OpenAI models (and new effort levels
-  such as `Max`) show up without an OutlookAI release. The list is cached in
-  `C:\ProgramData\OutlookAI\models.json` and shared with every user on the
-  machine; retirement dates from the catalog are shown next to the model, and
-  a retired model automatically falls back to its announced replacement.
-- Reasoning effort dropdown, filtered per model. `Auto` (called `None` before
-  v2.2.1) sends no effort, so the model's own default applies (medium today).
+- Custom provider fields: Base URL (e.g. `https://api.openai.com/v1`), API
+  key (optional for a local server) and Model name, with **Fetch Models**
+  to list what the provider offers at `GET /models`.
+- Reasoning effort dropdown with a generic list for every model (`Auto`,
+  `Minimal`, `Low`, `Medium`, `High`, `XHigh`, `Max`). `Auto` (called `None`
+  before v2.2.1) sends no effort, so the provider's own default applies.
   `config.xml` still stores it as `None`, which older versions read the same way.
 - 4 checkboxes for the safe-write tools (each can be individually enabled).
 - Admin password change (default `admin`; Settings flags it in red until
@@ -156,8 +153,8 @@ Clients often send scans as phone photos pasted into an email. **Quick Tools →
 Clean up images → PDF** (Home tab, or the Message tab of an opened email)
 takes the email's images, pasted in or attached, and:
 
-- has ChatGPT judge each one (a document page, or a logo or signature image
-  to leave out) and find the page's four corners;
+- has the configured provider judge each one (a document page, or a logo or
+  signature image to leave out) and find the page's four corners;
 - flattens each page from those corners to its real proportions, evens out
   shadows, sets the paper to white and the ink to black, and sharpens it. The
   AI never redraws a page, so it can't change a word;
@@ -165,7 +162,8 @@ takes the email's images, pasted in or attached, and:
   to the original, or keep it in color;
 - saves one PDF where you choose (starting in the Reports folder) and opens it.
 
-Images are sent to ChatGPT (downscaled) the same way email text is. Images
+Images are sent to the configured provider (downscaled) the same way email
+text is. Images
 under 200 px on the short side (icons, most signature logos) are skipped. Each image
 opens one page at a time (a multi-page TIFF becomes one PDF page per frame, up
 to 30 pages per run); a file that can't be saved or decoded, or a photo over
@@ -178,9 +176,9 @@ PDF attachments and images pasted into Rich Text emails aren't handled yet.
 
 | Feature | **OutlookAI** | GPT for Outlook | Mailbutler | Lavender | OtterMail | Compose AI | Boomerang Respondable | Mailmaestro | EmailTree | SaneBox AI |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Price | **$0** (BYO ChatGPT sub) | $7-$15/user/mo | $9.95-$32.95/mo | $29-$89/mo | $10-$20/mo | $9.99-$29/mo | $4.99-$22.99/mo | $19-$39/mo | enterprise (POA) | $7-$36/mo |
+| Price | **$0** (BYO provider key) | $7-$15/user/mo | $9.95-$32.95/mo | $29-$89/mo | $10-$20/mo | $9.99-$29/mo | $4.99-$22.99/mo | $19-$39/mo | enterprise (POA) | $7-$36/mo |
 | Source code | **MIT, public** | closed | closed | closed | closed | closed | closed | closed | closed | closed |
-| OAuth via your own ChatGPT sub | **yes** | no | no | no | no | no | no | no | no | no |
+| Bring your own API key / local provider | **yes** | no | no | no | no | no | no | no | no | no |
 | Tool calling on real mailbox data | **16 tools** | partial | partial | no | partial | no | no | no | yes (proprietary) | partial |
 | Runs entirely in-process (no proxy) | **yes** | no | no | no | no | no | no | no | no | no |
 | Inbox Copilot taskpane | **yes** | no | no | no | no | no | no | partial | partial | no |
@@ -194,21 +192,20 @@ PDF attachments and images pasted into Rich Text emails aren't handled yet.
 
 *Public list prices as of writing (May 2026), rounded for readability. The
 paid alternatives charge per user per month. OutlookAI is free and bills
-inference against your existing ChatGPT subscription.*
+inference against your own provider account.*
 
 ## Why OutlookAI
 
-- **Bring your own ChatGPT subscription — no extra monthly fee.** OutlookAI
-  uses the OAuth flow Codex CLI uses
-  (`client_id` `app_EMoamEEZ73f0CkXaXp7hrann`), so signing in with your
-  ChatGPT account is enough. There is no second OpenAI API key to manage and
-  no vendor middleman charging a per-seat license.
+- **Bring your own provider — no extra monthly fee.** Configure any
+  OpenAI-compatible endpoint with your own API key (or none, for a local
+  server) in Settings. There is no OutlookAI account, no sign-in and no
+  vendor middleman charging a per-seat license.
 - **Runs entirely in your Outlook process.** No proxy server sees your mail
-  or your OAuth token. Every paid Outlook AI add-in we know of routes either
+  or your API key. Every paid Outlook AI add-in we know of routes either
   your email content, your API key, or both through their own servers.
-  OutlookAI talks directly to
-  `chatgpt.com/backend-api/codex/responses` (text) and
-  `wss://api.openai.com/v1/realtime` (voice) from inside `Outlook.exe`.
+  OutlookAI talks directly to your provider's Chat Completions endpoint
+  (text) and `wss://api.openai.com/v1/realtime` (voice) from inside
+  `Outlook.exe`.
 - **Real tools, real reports, real exports.** Not just "rewrite this email."
   The model can search your mailbox, summarize threads, aggregate by sender
   or day, draft replies, and export the results to Excel or PDF — all from
@@ -235,9 +232,9 @@ Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy RemoteSigned
 C:\OutlookAI\Install-OutlookAI.ps1 -SourcePath C:\OutlookAI
 
 # 3. Open Outlook → Home tab → AI Assistant group → Settings. Enter the
-#    admin password (default: admin), click Sign In and sign in with your
-#    ChatGPT account. Then change the admin password (New Admin Password →
-#    Save Password).
+#    admin password (default: admin), set the provider Base URL / API key /
+#    Model under AI Behavior and click Save AI Settings. Then change the
+#    admin password (New Admin Password → Save Password).
 ```
 
 The same bundle covers single workstations, multi-user RDS / Terminal Server
@@ -259,7 +256,7 @@ Updates keep the settings.
 ```
 Outlook.exe
   └── AITaskPane (WinForms tab control)
-        ├── Chat                  → ChatController → CodexChatService → OpenAI Codex Responses API
+        ├── Chat                  → ChatController → CodexChatService → custom provider (Chat Completions)
         ├── Inbox Copilot         → InboxCopilotController → CodexChatService → tool catalog
         └── Inbox Reports         → InboxReportsController → CodexChatService → tool catalog
 
@@ -280,8 +277,10 @@ ExportBridge (WebMessageReceived)
 
 Key components:
 
-- `Services/CodexChatService.cs` — Codex Responses request/streaming,
-  multi-round tool dispatch, parallel tool calls, cancellation.
+- `Services/CodexChatService.cs` — Chat Completions request/streaming to the
+  configured provider, multi-round tool dispatch, parallel tool calls,
+  cancellation. `Services/CustomLlmEndpoint.cs` converts the internal
+  history to Chat Completions messages and lists provider models.
 - `Services/OutlookToolHost.cs` — tool catalog construction and
   per-tool admin-write gating.
 - `Services/Tools/LiveOutlookSurface.cs` — Outlook COM surface for
@@ -298,8 +297,9 @@ Key components:
 - `WebUI/*` — `chat.js`, `markdown.js`, `styles.css`, `print-template.html`,
   `print-styles.css`. Extracted from `chat.js` so the same markdown renderer
   drives chat and PDF.
-- `Services/Models/` — the model catalog behind **Update Models**: fetch,
-  cache (`models.json`), per-model reasoning efforts, retirement routing.
+- `Services/Models/ReasoningEffortNames.cs` — the generic reasoning-effort
+  list (`Auto` … `Max`) and its display/wire spellings. There is no model
+  catalog anymore.
 - `Services/Updates/` — the in-app updater: GitHub Releases lookup, download
   and SHA256 check, elevated install, update history.
 - `Config.cs`, `SettingsForm.cs` — the config layers and the Settings dialog;
@@ -308,23 +308,22 @@ Key components:
 
 ## Security model
 
-- **OAuth via ChatGPT.** Tokens stored at
-  `C:\ProgramData\OutlookAI\auth.json` (machine, RDS-shared by design).
-- **Settings** (model, effort, write tools and the admin password, in plain
-  text) live in `C:\ProgramData\OutlookAI\config.xml`, which every signed-in
-  user on the machine can read and change, like `auth.json`.
-- **No telemetry.** In normal use, outbound traffic is two endpoints from
+- **Provider API key in Settings.** The custom provider's Base URL, API key
+  and Model live in `C:\ProgramData\OutlookAI\config.xml` (machine,
+  RDS-shared by design), in plain text like the admin password.
+- **Settings** (provider, effort, write tools and the admin password, in
+  plain text) live in `C:\ProgramData\OutlookAI\config.xml`, which every
+  signed-in user on the machine can read and change.
+- **No telemetry.** In normal use, outbound traffic is your provider from
   inside `Outlook.exe`:
-  - `https://chatgpt.com/backend-api/codex/responses` (text inference).
-  - `wss://api.openai.com/v1/realtime` (voice transcription).
+  - `<Base URL>/chat/completions` (text inference).
+  - `wss://api.openai.com/v1/realtime` (voice transcription, with the
+    provider API key).
 
   Admin actions in Settings add, only when clicked:
   - **Check Now / Install Update:** `api.github.com` and the release download
     for `kirklandsig/OutlookAI`.
-  - **Update Models:** `https://chatgpt.com/backend-api/codex/models` (the
-    model catalog), one rejected `/responses` call that reports the server's
-    reasoning-effort values, and `api.github.com` for the latest `openai/codex`
-    release number. Only the ChatGPT calls carry the sign-in token.
+  - **Fetch Models:** `GET <Base URL>/models` on your provider.
 - **Path policy on file actions.**
   `IExportPathPolicy.RequireInsideReportsDir(...)` rejects any open/reveal
   path that escapes the Reports folder (`Documents\OutlookAI\Reports\`, or
@@ -333,7 +332,8 @@ Key components:
 - **No destructive tools.** No `outlook_send_message`,
   `outlook_delete_message`, or `outlook_move_to_deleted`. The admin can
   additionally disable any safe-write tool from Settings.
-- **RDS shared-credential.** On multi-user servers, `auth.json` grants
+- **RDS shared settings.** On multi-user servers, the shared `config.xml`
+  (provider API key and admin password included) grants
   `Authenticated Users: Modify` — explicit accepted risk. Rotation procedure
   is documented in [`Deploy/README.txt`](Deploy/README.txt).
 
@@ -342,14 +342,14 @@ Key components:
 ### Is there a free alternative to GPT for Outlook?
 
 Yes — OutlookAI. It is open-source under MIT, free to use, and bills inference
-against your existing ChatGPT Plus or Pro subscription instead of charging a
-separate per-seat fee.
+against your own provider account instead of charging a separate per-seat fee.
 
-### Can I use my ChatGPT Plus subscription inside Outlook?
+### Can I use my own OpenAI API key (or a local model server)?
 
-Yes. OutlookAI uses the same OAuth client ID Codex CLI uses, so signing in
-with your ChatGPT account is enough. There is no second OpenAI API key to
-manage.
+Yes — that is the only way OutlookAI talks to a model now. In Settings, set
+the provider's Base URL (e.g. `https://api.openai.com/v1` or
+`http://localhost:11434/v1`), API key (optional for a local server) and Model
+name. There is no ChatGPT sign-in anymore.
 
 ### How does OutlookAI compare to Mailbutler / Lavender / Compose AI?
 
@@ -368,15 +368,14 @@ require a separate Office.js add-in; that is on the long-term roadmap.
 
 ### What model does it use?
 
-For text, whatever the admin picks in Settings from the models ChatGPT offers
-your account (the default is the catalog's top model; `gpt-6-astra` as of
-September 2026). Voice uses `gpt-realtime-1.5`. Settings → **Update Models**
-refreshes the list.
+For text, whatever Model name the admin sets in Settings for the configured
+provider (Fetch Models lists what it offers). Voice uses `gpt-realtime-1.5`
+with the provider API key.
 
 ### Where does my data go?
 
-Two endpoints in normal use, both directly from `Outlook.exe`, plus the
-update and model-list checks an admin runs from Settings. No third-party
+Your provider (text and voice) directly from `Outlook.exe`, plus the
+update check and Fetch Models an admin runs from Settings. No third-party
 proxy, no telemetry, no analytics. See the **Security model** section above.
 
 ### Does it work on Windows Server / RDS?
@@ -393,37 +392,41 @@ from `Deploy\` in a clone):
 C:\OutlookAI\Uninstall-OutlookAI.ps1
 ```
 
-It removes the add-in registration, the install folder and the shared
-ChatGPT sign-in (`C:\ProgramData\OutlookAI\auth.json`). It keeps the rest of
+It removes the add-in registration, the install folder and any leftover
+ChatGPT credential files from older versions. It keeps the rest of
 `C:\ProgramData\OutlookAI` — the Settings in `config.xml` (including the
-admin password), `models.json` and `Backups\` — so a reinstall picks them
-up; delete that folder too to remove everything.
+admin password) and `Backups\` — so a reinstall picks them up; delete that
+folder too to remove everything.
 
 ## Status and roadmap
 
 **Shipped** (details on the
 [Releases](https://github.com/kirklandsig/OutlookAI/releases) page):
 
-- **v2 (ChatGPT OAuth):** Chat tab in the compose pane, Inbox Copilot and
-  Inbox Reports taskpanes, Excel and PDF export tools, per-message Save as
-  PDF, file cards guarded by the path policy, voice transcription, and the
-  RDS / Terminal Server install path. No API keys to manage.
+- **v2:** Chat tab in the compose pane, Inbox Copilot and Inbox Reports
+  taskpanes, Excel and PDF export tools, per-message Save as PDF, file cards
+  guarded by the path policy, voice transcription, and the RDS / Terminal
+  Server install path. (Originally ChatGPT OAuth; see the removal note
+  under v2.4.0 below.)
 - **v2.1.0:** in-app updater (Settings → Updates).
 - **v2.1.1:** exports work when Documents is redirected to a network share;
   admin Settings are shared through `C:\ProgramData\OutlookAI\config.xml`.
 - **v2.1.2 / v2.1.3:** `outlook_export_search_results` for complete-list
   Excel exports (with a `folder` column); searches report the true total
   when they truncate.
-- **v2.2.0:** Update Models — the model list and reasoning efforts come from
-  ChatGPT's catalog, and retired models route to their replacement.
+- **v2.2.0:** Update Models — the model list and reasoning efforts came from
+  ChatGPT's catalog (removed again in v2.4.0, below).
 - **v2.2.1:** updates keep `config.xml` and per-user settings; the `None`
   effort is now called `Auto`.
 - **v2.2.2:** Settings saves for every user, and the ProgramData file wins
   over old per-user copies.
 - **v2.2.3:** a Settings button on the ribbon (Inbox and compose windows);
-  the chat panes say where to sign in, and Settings flags the default admin
-  password.
+  the chat panes say where to configure the provider, and Settings flags
+  the default admin password.
 - **v2.3.0:** Quick Tools → Clean up images → PDF.
+- **v2.4.0:** ChatGPT login (OAuth, model catalog, Update Models) removed.
+  Inference, structured completion, Quick Tools and voice now use only the
+  custom OpenAI-compatible provider from Settings.
 
 **Known gaps / explicit follow-ups:**
 

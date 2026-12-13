@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using OutlookAI;
-using OutlookAI.Services.Models;
 using OutlookAI.Tests.Helpers;
 using Xunit;
 
@@ -13,7 +12,6 @@ namespace OutlookAI.Tests
     [Collection("Config")]
     public class ConfigTests : IDisposable
     {
-        // Built-in catalog + a clock before the gpt-5.5 retirement, restored after each test.
         private readonly ConfigStateScope _scope = new ConfigStateScope();
 
         public void Dispose()
@@ -36,12 +34,12 @@ namespace OutlookAI.Tests
             Config.LoadConfigFromPaths(g, u);
 
             Assert.Equal("admin", Config.AdminPassword);
-            Assert.Equal(@"C:\ProgramData\OutlookAI\auth.json", Config.CodexAuthPath);
-            // Default model = the catalog's top listed, non-retired model.
-            Assert.Equal("gpt-6-astra", Config.DefaultModel);
-            Assert.Equal("gpt-6-astra", Config.Model);
+            Assert.Equal("", Config.CustomBaseUrl);
+            Assert.Equal("", Config.CustomApiKey);
+            Assert.Equal("", Config.CustomModel);
+            Assert.Equal("", Config.EffectiveModel);
             Assert.Equal("gpt-realtime-1.5", Config.VoiceModel);
-            Assert.Equal("", Config.ModelCatalogClientVersion);
+            Assert.Equal("Auto", Config.ReasoningEffort);
         }
 
         [Fact]
@@ -50,21 +48,16 @@ namespace OutlookAI.Tests
             var (g, u) = MakeTempPaths();
             File.WriteAllText(g, "<Config>"
                 + "<AdminPassword>server</AdminPassword>"
-                + "<CodexAuthPath>C:\\ProgramData\\OutlookAI\\auth.json</CodexAuthPath>"
-                + "<Model>gpt-5.5</Model>"
-                + "<VoiceModel>gpt-realtime-1.5</VoiceModel>"
+                + "<CustomModel>server-model</CustomModel>"
                 + "</Config>");
             File.WriteAllText(u, "<Config>"
                 + "<AdminPassword>userpass</AdminPassword>"
-                + "<Model>claude-opus-4-6</Model>"
                 + "</Config>");
 
             Config.LoadConfigFromPaths(g, u);
 
             Assert.Equal("userpass", Config.AdminPassword);
-            // Server-authoritative Model is not overridden by per-user;
-            // unknown Claude-era model names also do not override it.
-            Assert.Equal("gpt-5.5", Config.Model);
+            Assert.Equal("server-model", Config.CustomModel);
         }
 
         [Fact]
@@ -79,7 +72,7 @@ namespace OutlookAI.Tests
 
             Config.LoadConfigFromPaths(g, u);
 
-            Assert.Equal(Config.DefaultModel, Config.Model);
+            Assert.Equal("", Config.CustomModel);
             Assert.Equal("gpt-realtime-1.5", Config.VoiceModel);
         }
 
@@ -126,67 +119,13 @@ namespace OutlookAI.Tests
         }
 
         [Fact]
-        public void ReasoningEffortsForModel_ModelOutsideTheCatalog_OffersOnlyAuto()
+        public void ReasoningEffortsForModel_OffersTheGenericListForEveryModel()
         {
-            Assert.Equal(new[] { "Auto" }, Config.ReasoningEffortsForModel("gpt-4.1-nano"));
-            Assert.Equal(new[] { "Auto" }, Config.ReasoningEffortsForModel("gpt-5.5-pro"));
-            Assert.Contains("High", Config.ReasoningEffortsForModel("gpt-5.5"));
-        }
-
-        [Fact]
-        public void ReasoningEffortsForModel_Gpt55_ExcludesMinimal_IncludesXHigh()
-        {
-            // Backend ground truth: 'minimal' and 'max' are rejected for gpt-5.5.
-            var efforts = Config.ReasoningEffortsForModel("gpt-5.5");
-            Assert.DoesNotContain("Minimal", efforts);
-            Assert.Contains("XHigh", efforts);
-            Assert.Equal(new[] { "Auto", "Low", "Medium", "High", "XHigh" }, efforts);
-        }
-
-        [Fact]
-        public void ReasoningEffortsForModel_Gpt6Astra_OffersMax_NotTheClientOnlyUltra()
-        {
-            var efforts = Config.ReasoningEffortsForModel("gpt-6-astra");
-            Assert.Contains("Max", efforts);
-            Assert.DoesNotContain("Ultra", efforts);
-        }
-
-        [Fact]
-        public void ReasoningEffortsForModel_FollowsARefreshedCatalog()
-        {
-            Config.ModelCatalog = TestCatalogs.Catalog(
-                TestCatalogs.Entry("gpt-7", 1, new[] { "low", "extreme" }));
-
-            Assert.Equal(new[] { "Auto", "Low" }, Config.ReasoningEffortsForModel("gpt-7"));
-            Config.ModelCatalog = new ModelCatalog(Config.ModelCatalog.Models, new[] { "low", "extreme" },
-                ModelCatalog.SourceChatGpt, TestCatalogs.FixedNow, "0.160.0");
-            Assert.Equal(new[] { "Auto", "Low", "Extreme" }, Config.ReasoningEffortsForModel("gpt-7"));
-        }
-
-        [Fact]
-        public void LoadConfigFromPaths_RecordsEveryModelNamedInConfig_EvenRejectedOnes()
-        {
-            // Update Models keeps these alive when a filtered list omits them.
-            var g = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".xml");
-            var s = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".xml");
-            var u = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".xml");
-            File.WriteAllText(g, "<Config><Model> gpt-7 </Model></Config>");
-            File.WriteAllText(s, "<Config><Model>GPT-6-SOL</Model></Config>");
-            File.WriteAllText(u, "<Config><Model>gpt-5.5</Model></Config>");
-            try
-            {
-                Config.LoadConfigFromPaths(g, s, u);
-
-                // Load order: global, per-user, then the server-wide file, which wins.
-                Assert.Equal(new[] { "gpt-7", "gpt-5.5", "GPT-6-SOL" }, Config.ModelsNamedInConfig);
-                Assert.Equal("gpt-6-sol", Config.Model);
-            }
-            finally
-            {
-                File.Delete(g);
-                File.Delete(s);
-                File.Delete(u);
-            }
+            var expected = new[] { "Auto", "Minimal", "Low", "Medium", "High", "XHigh", "Max" };
+            Assert.Equal(expected, Config.ReasoningEffortsForModel("any-model"));
+            Assert.Equal(expected, Config.ReasoningEffortsForModel("gpt-5.5"));
+            Assert.Equal(expected, Config.ReasoningEffortsForModel(""));
+            Assert.Equal(expected, Config.ReasoningEffortsForModel(null));
         }
 
         [Fact]
@@ -257,71 +196,11 @@ namespace OutlookAI.Tests
             Assert.Contains("outlook_create_draft", Config.EnabledWriteTools);
         }
 
-        [Fact]
-        public void LoadConfigFromPaths_AppliesModelFromUserOverride_WhenInCatalog()
-        {
-            var (g, u) = MakeTempPaths();
-            File.WriteAllText(g, "<Config><Model>gpt-5.5</Model></Config>");
-            File.WriteAllText(u, "<Config><Model>gpt-6-sol</Model></Config>");
-
-            Config.LoadConfigFromPaths(g, u);
-
-            Assert.Equal("gpt-6-sol", Config.Model);
-        }
-
-        [Fact]
-        public void LoadConfigFromPaths_IgnoresModelNotInCatalog()
-        {
-            var (g, u) = MakeTempPaths();
-            File.WriteAllText(g, "<Config><Model>nonexistent-gpt-9</Model></Config>");
-
-            Config.LoadConfigFromPaths(g, u);
-
-            // Falls back to the catalog default since the requested model
-            // isn't in the catalog.
-            Assert.Equal(Config.DefaultModel, Config.Model);
-        }
-
-        [Fact]
-        public void LoadConfigFromPaths_AcceptsModelsFromARefreshedCatalog()
-        {
-            var (g, u) = MakeTempPaths();
-            File.WriteAllText(g, "<Config><Model>gpt-7</Model></Config>");
-
-            Config.LoadConfigFromPaths(g, u);
-            Assert.NotEqual("gpt-7", Config.Model);   // built-in catalog doesn't know it
-
-            // gpt-7 is deliberately not the catalog default, so only the config
-            // value can put it there.
-            Config.ModelCatalog = TestCatalogs.Catalog(
-                TestCatalogs.Entry("gpt-top", 1, new[] { "low" }),
-                TestCatalogs.Entry("gpt-7", 2, new[] { "low" }),
-                TestCatalogs.Entry("gpt-reserve", 3, new[] { "low" }, listed: false));
-            Config.LoadConfigFromPaths(g, u);
-            Assert.Equal("gpt-7", Config.Model);
-
-            // Hidden catalog models are still valid when set explicitly.
-            File.WriteAllText(g, "<Config><Model>gpt-reserve</Model></Config>");
-            Config.LoadConfigFromPaths(g, u);
-            Assert.Equal("gpt-reserve", Config.Model);
-        }
-
-        [Fact]
-        public void LoadConfigFromPaths_MatchesModelCaseInsensitively_AndStoresTheCanonicalSlug()
-        {
-            var (g, u) = MakeTempPaths();
-            File.WriteAllText(g, "<Config><Model>  GPT-5.6-SOL </Model></Config>");
-
-            Config.LoadConfigFromPaths(g, u);
-
-            Assert.Equal("gpt-5.6-sol", Config.Model);
-        }
-
         [Theory]
         [InlineData("max", "Max")]
         [InlineData("XHIGH", "XHigh")]
         [InlineData("medium", "Medium")]
-        public void LoadConfigFromPaths_AcceptsCatalogEfforts_WithCanonicalCasing(string raw, string expected)
+        public void LoadConfigFromPaths_AcceptsEfforts_WithCanonicalCasing(string raw, string expected)
         {
             var (g, u) = MakeTempPaths();
             File.WriteAllText(g, "<Config><ReasoningEffort>" + raw + "</ReasoningEffort></Config>");
@@ -332,9 +211,9 @@ namespace OutlookAI.Tests
         }
 
         [Theory]
-        [InlineData("Ultra")]     // Codex client-only mode; the server rejects it
-        [InlineData("Minimal")]   // no current model accepts it
-        public void LoadConfigFromPaths_IgnoresEffortsNoModelOffers(string raw)
+        [InlineData("Ultra")]     // not in the generic list
+        [InlineData("Extreme")]
+        public void LoadConfigFromPaths_IgnoresUnknownEfforts(string raw)
         {
             var (g, u) = MakeTempPaths();
             File.WriteAllText(g, "<Config><ReasoningEffort>" + raw + "</ReasoningEffort></Config>");
@@ -382,56 +261,6 @@ namespace OutlookAI.Tests
             Config.LoadConfigFromPaths(g, u);
 
             Assert.Equal("Auto", Config.ReasoningEffort);
-        }
-
-        [Fact]
-        public void LoadConfigFromPaths_ModelCatalogClientVersion_IsServerAuthoritative()
-        {
-            var (g, u) = MakeTempPaths();
-            File.WriteAllText(g, "<Config><ModelCatalogClientVersion> 0.160.0 </ModelCatalogClientVersion></Config>");
-            File.WriteAllText(u, "<Config><ModelCatalogClientVersion>0.170.0</ModelCatalogClientVersion></Config>");
-
-            Config.LoadConfigFromPaths(g, u);
-
-            Assert.Equal("0.160.0", Config.ModelCatalogClientVersion);
-        }
-
-        [Fact]
-        public void EffectiveModel_SwitchesToTheUpgradeTarget_OnceTheModelRetires()
-        {
-            Config.Model = "gpt-5.5";
-            var retirement = new DateTimeOffset(2026, 10, 14, 19, 0, 0, TimeSpan.Zero);
-
-            Config.Clock = () => retirement.AddMinutes(-1);
-            Assert.Equal("gpt-5.5", Config.EffectiveModel);
-
-            Config.Clock = () => retirement;
-            Assert.Equal("gpt-5.6-sol", Config.EffectiveModel);
-            Assert.Equal("gpt-5.5", Config.Model);   // the saved choice is untouched
-        }
-
-        [Fact]
-        public void EffectiveModel_UsesTheDefault_WhenTheModelLeavesTheCatalog()
-        {
-            Config.Model = "gpt-5.5";
-            Config.ModelCatalog = TestCatalogs.Catalog(
-                TestCatalogs.Entry("gpt-7", 1, new[] { "low" }),
-                TestCatalogs.Entry("gpt-6-sol", 2, new[] { "low" }));
-
-            Assert.Equal("gpt-7", Config.EffectiveModel);
-            Assert.Equal("gpt-7", Config.DefaultModel);
-        }
-
-        [Fact]
-        public void ResetDefaults_KeepsTheLoadedCatalog()
-        {
-            var refreshed = TestCatalogs.Catalog(TestCatalogs.Entry("gpt-7", 1, new[] { "low" }));
-            Config.ModelCatalog = refreshed;
-
-            Config.ResetDefaults();
-
-            Assert.Same(refreshed, Config.ModelCatalog);
-            Assert.Equal("gpt-7", Config.Model);
         }
 
         [Fact]
@@ -523,17 +352,17 @@ namespace OutlookAI.Tests
             var (g, u) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "shared.xml");
             File.WriteAllText(g, "<Config><AdminPassword>installer</AdminPassword></Config>");
-            File.WriteAllText(s, "<Config><AdminPassword>rotated</AdminPassword><Model>gpt-6-sol</Model>"
+            File.WriteAllText(s, "<Config><AdminPassword>rotated</AdminPassword><CustomModel>gpt-6-sol</CustomModel>"
                 + "<ReasoningEffort>High</ReasoningEffort><WriteToolsEnabled>true</WriteToolsEnabled>"
                 + "<EnabledWriteTools>outlook_create_draft</EnabledWriteTools></Config>");
-            File.WriteAllText(u, "<Config><AdminPassword>old</AdminPassword><Model>gpt-5.5</Model>"
+            File.WriteAllText(u, "<Config><AdminPassword>old</AdminPassword><CustomModel>gpt-5.5</CustomModel>"
                 + "<ReasoningEffort>Low</ReasoningEffort><WriteToolsEnabled>false</WriteToolsEnabled>"
                 + "<EnabledWriteTools>outlook_mark_as_read</EnabledWriteTools></Config>");
 
             Config.LoadConfigFromPaths(g, s, u);
 
             Assert.Equal("rotated", Config.AdminPassword);
-            Assert.Equal("gpt-6-sol", Config.Model);
+            Assert.Equal("gpt-6-sol", Config.CustomModel);
             Assert.Equal("High", Config.ReasoningEffort);
             Assert.True(Config.WriteToolsEnabled);
             Assert.Equal(new[] { "outlook_create_draft" }, Config.EnabledWriteTools);
@@ -565,13 +394,13 @@ namespace OutlookAI.Tests
             var (g, u) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "shared.xml");
             File.WriteAllText(g, "<Config><AdminPassword>installer</AdminPassword></Config>");
-            File.WriteAllText(s, "<Config><Model>gpt-6-sol</Model></Config>");
-            File.WriteAllText(u, "<Config><AdminPassword>rotated</AdminPassword><Model>gpt-5.5</Model>"
+            File.WriteAllText(s, "<Config><CustomModel>gpt-6-sol</CustomModel></Config>");
+            File.WriteAllText(u, "<Config><AdminPassword>rotated</AdminPassword><CustomModel>gpt-5.5</CustomModel>"
                 + "<WriteToolsEnabled>false</WriteToolsEnabled><EnabledWriteTools></EnabledWriteTools></Config>");
 
             Config.LoadConfigFromPaths(g, s, u);
 
-            Assert.Equal("gpt-6-sol", Config.Model);
+            Assert.Equal("gpt-6-sol", Config.CustomModel);
             Assert.Equal("rotated", Config.AdminPassword);
             Assert.False(Config.WriteToolsEnabled);
         }
@@ -598,20 +427,20 @@ namespace OutlookAI.Tests
         {
             var (g, u) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "ProgramData", "config.xml");
-            File.WriteAllText(u, "<Config><AdminPassword>old</AdminPassword><Model>gpt-5.5</Model><ReasoningEffort>Low</ReasoningEffort>"
+            File.WriteAllText(u, "<Config><AdminPassword>old</AdminPassword><CustomModel>gpt-5.5</CustomModel><ReasoningEffort>Low</ReasoningEffort>"
                 + "<WriteToolsEnabled>false</WriteToolsEnabled><EnabledWriteTools></EnabledWriteTools></Config>");
             Config.ResetDefaults();   // all four write tools on
-            Config.Model = "gpt-6-sol";
+            Config.CustomModel = "gpt-6-sol";
             Config.ReasoningEffort = "High";
             Config.AdminPassword = "new";
 
-            Assert.Null(Config.SaveSettingsTo(s, new[] { "Model", "ReasoningEffort" }));
+            Assert.Null(Config.SaveSettingsTo(s, new[] { "CustomModel", "ReasoningEffort" }));
             Assert.Equal(Config.SavedSettingNames, ElementNames(s));   // the first save writes all of them
 
             Config.ResetDefaults();
             Config.LoadConfigFromPaths(g, s, u);   // that user's next Outlook start
 
-            Assert.Equal("gpt-6-sol", Config.Model);
+            Assert.Equal("gpt-6-sol", Config.CustomModel);
             Assert.Equal("High", Config.ReasoningEffort);
             Assert.Equal("new", Config.AdminPassword);
             Assert.True(Config.WriteToolsEnabled);
@@ -623,17 +452,17 @@ namespace OutlookAI.Tests
             // This Outlook loaded the settings before another admin changed the password and effort.
             var (g, _) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "config.xml");
-            File.WriteAllText(s, "<Config><AdminPassword>rotated</AdminPassword><Model>gpt-5.5</Model><ReasoningEffort>High</ReasoningEffort>"
+            File.WriteAllText(s, "<Config><AdminPassword>rotated</AdminPassword><CustomModel>gpt-5.5</CustomModel><ReasoningEffort>High</ReasoningEffort>"
                 + "<WriteToolsEnabled>true</WriteToolsEnabled><EnabledWriteTools>outlook_create_draft</EnabledWriteTools></Config>");
             Config.ResetDefaults();
             Config.AdminPassword = "stale";
             Config.ReasoningEffort = "Low";
-            Config.Model = "gpt-6-sol";
+            Config.CustomModel = "gpt-6-sol";
 
-            Assert.Null(Config.SaveSettingsTo(s, new[] { "Model" }));
+            Assert.Null(Config.SaveSettingsTo(s, new[] { "CustomModel" }));
 
             var root = XDocument.Load(s).Root;
-            Assert.Equal("gpt-6-sol", root.Element("Model").Value);
+            Assert.Equal("gpt-6-sol", root.Element("CustomModel").Value);
             Assert.Equal("rotated", root.Element("AdminPassword").Value);
             Assert.Equal("High", root.Element("ReasoningEffort").Value);
             Assert.Equal("outlook_create_draft", root.Element("EnabledWriteTools").Value);
@@ -723,7 +552,7 @@ namespace OutlookAI.Tests
         {
             var (g, _) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "config.xml");
-            File.WriteAllText(s, "<Config><Model>gpt-5.5</Model><AdminPassword> </AdminPassword><VoiceModel>hand-added</VoiceModel></Config>");
+            File.WriteAllText(s, "<Config><CustomModel>gpt-5.5</CustomModel><Model>legacy</Model><AdminPassword> </AdminPassword><VoiceModel>hand-added</VoiceModel></Config>");
             Config.ResetDefaults();
             Config.AdminPassword = "mine";
             Config.ReasoningEffort = "High";
@@ -731,7 +560,8 @@ namespace OutlookAI.Tests
             Assert.Null(Config.SaveSettingsTo(s, new[] { "ReasoningEffort" }));
 
             var root = XDocument.Load(s).Root;
-            Assert.Equal("gpt-5.5", root.Element("Model").Value);
+            Assert.Equal("gpt-5.5", root.Element("CustomModel").Value);
+            Assert.Equal("legacy", root.Element("Model").Value); // unknown legacy elements are left alone
             Assert.Equal("hand-added", root.Element("VoiceModel").Value);
             Assert.Equal("High", root.Element("ReasoningEffort").Value);
             Assert.Equal("mine", root.Element("AdminPassword").Value);
@@ -746,7 +576,7 @@ namespace OutlookAI.Tests
             var s = Path.Combine(Path.GetDirectoryName(g), "config.xml");
             using (new FileStream(s + ".lock", FileMode.Create, FileAccess.ReadWrite, FileShare.None))
             {
-                var error = Config.SaveSettingsTo(s, new[] { "Model" }, lockTimeout: TimeSpan.FromMilliseconds(200));
+                var error = Config.SaveSettingsTo(s, new[] { "CustomModel" }, lockTimeout: TimeSpan.FromMilliseconds(200));
 
                 Assert.Contains("Try again", error);
                 Assert.False(File.Exists(s));
@@ -759,15 +589,15 @@ namespace OutlookAI.Tests
             // Otherwise this whole session would run on the old per-user copy.
             var (g, u) = MakeTempPaths();
             var s = Path.Combine(Path.GetDirectoryName(g), "shared.xml");
-            File.WriteAllText(s, "<Config><Model>gpt-6-sol</Model></Config>");
-            File.WriteAllText(u, "<Config><Model>gpt-5.5</Model></Config>");
+            File.WriteAllText(s, "<Config><CustomModel>gpt-6-sol</CustomModel></Config>");
+            File.WriteAllText(u, "<Config><CustomModel>gpt-5.5</CustomModel></Config>");
             var busy = new FileStream(s, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var release = System.Threading.Tasks.Task.Delay(300).ContinueWith(_ => busy.Dispose());
 
             Config.LoadConfigFromPaths(g, s, u);
 
             release.Wait();
-            Assert.Equal("gpt-6-sol", Config.Model);
+            Assert.Equal("gpt-6-sol", Config.CustomModel);
         }
 
         [Fact]
@@ -799,7 +629,7 @@ namespace OutlookAI.Tests
             var s = Path.Combine(Path.GetDirectoryName(g), "config.xml");
             File.WriteAllText(s, "<Config><Model>");
 
-            var error = Config.SaveSettingsTo(s, new[] { "Model" });
+            var error = Config.SaveSettingsTo(s, new[] { "CustomModel" });
 
             Assert.Contains("not valid XML", error);
             Assert.Equal("<Config><Model>", File.ReadAllText(s));
@@ -897,7 +727,7 @@ namespace OutlookAI.Tests
             var s = Path.Combine(Path.GetDirectoryName(g), "config.xml");
             Directory.CreateDirectory(s);   // a folder where the file should go
 
-            Assert.False(string.IsNullOrEmpty(Config.SaveSettingsTo(s, new[] { "Model" })));
+            Assert.False(string.IsNullOrEmpty(Config.SaveSettingsTo(s, new[] { "CustomModel" })));
         }
 
         private static string[] ElementNames(string path)

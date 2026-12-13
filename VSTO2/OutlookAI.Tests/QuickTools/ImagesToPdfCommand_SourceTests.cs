@@ -30,7 +30,6 @@ namespace OutlookAI.Tests.QuickTools
             var run = RunBody;
             var afterAwait = run.Substring(run.IndexOf("await ", StringComparison.Ordinal));
 
-            Assert.Contains("catch (NotSignedInException ex)", afterAwait);
             Assert.Contains("OwnerWindow.Alive(owner)", afterAwait);
             Assert.DoesNotContain("(owner", afterAwait.Replace("OwnerWindow.Alive(owner)", ""));
         }

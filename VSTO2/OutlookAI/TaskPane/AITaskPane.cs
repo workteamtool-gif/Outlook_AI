@@ -191,9 +191,6 @@ namespace OutlookAI.TaskPane
         private RealtimeVoiceService VoiceService
             => Globals.ThisAddIn != null ? Globals.ThisAddIn.VoiceService : null;
 
-        private CodexAuthService AuthService
-            => Globals.ThisAddIn != null ? Globals.ThisAddIn.AuthService : null;
-
         /// <summary>
         /// Call this when the task pane becomes visible for a new email.
         /// </summary>
@@ -222,7 +219,7 @@ namespace OutlookAI.TaskPane
 
             try
             {
-                if (!RequireSignedIn("Sign in to OutlookAI before using voice input."))
+                if (!RequireConfigured("Configure the custom LLM provider before using voice input."))
                 {
                     return;
                 }
@@ -433,7 +430,7 @@ namespace OutlookAI.TaskPane
                 CleanupRecording();
             }
 
-            if (!RequireSignedIn("Sign in to OutlookAI before using AI actions."))
+            if (!RequireConfigured("Configure the custom LLM provider before using AI actions."))
             {
                 return;
             }
@@ -773,33 +770,15 @@ namespace OutlookAI.TaskPane
             txtDraftPrompt.Enabled = enabled;
         }
 
-        private bool RequireSignedIn(string promptMessage)
+        private bool RequireConfigured(string promptMessage)
         {
-            if (Config.IsCustomProvider)
-            {
-                if (Config.IsCustomProviderConfigured())
-                {
-                    return true;
-                }
-                ShowStatus("Custom LLM provider is not configured. Open Settings to set Base URL and Model.", true);
-                SettingsForm.Open(AuthService);
-                return Config.IsCustomProviderConfigured();
-            }
-
-            var auth = AuthService;
-            if (auth == null)
-            {
-                ShowStatus("Auth service unavailable. Restart Outlook.", true);
-                return false;
-            }
-            var status = auth.GetStatus();
-            if (status.State == AuthState.Authenticated)
+            if (Config.IsCustomProviderConfigured())
             {
                 return true;
             }
-            ShowStatus(promptMessage, true);
-            SettingsForm.Open(auth);
-            return auth.GetStatus().State == AuthState.Authenticated;
+            ShowStatus("Custom LLM provider is not configured. Open Settings to set Base URL and Model.", true);
+            SettingsForm.Open();
+            return Config.IsCustomProviderConfigured();
         }
 
         partial void DisposeCustomResources()

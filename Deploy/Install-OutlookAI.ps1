@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Installs OutlookAI v2 (ChatGPT OAuth) for all users on RDS / Terminal Server.
+    Installs OutlookAI for all users on RDS / Terminal Server.
 
 .DESCRIPTION
     Phase 1 v2 install:
@@ -9,8 +9,8 @@
       - Backs up the existing config.xml to C:\ProgramData\OutlookAI\Backups
       - Keeps an existing v2 config.xml as it is; writes the v2 template on a
         fresh install or over a v1 (Claude-era) file
-      - Creates the shared OAuth auth directory at C:\ProgramData\OutlookAI
-        with Authenticated Users: Modify (accepted shared-credential risk)
+      - Creates the shared settings directory at C:\ProgramData\OutlookAI
+        with Authenticated Users: Modify (Settings saves there for every user)
       - Renames any per-user v1 (Claude-era) %APPDATA%\OutlookAI\config.xml
         to a backup; per-user v2 settings are kept
 
@@ -33,7 +33,6 @@ $InstallPath        = "C:\Program Files\OutlookAI"
 $ProgramDataPath    = "C:\ProgramData\OutlookAI"
 $BackupRoot         = Join-Path $ProgramDataPath "Backups"
 $ConfigFilePath     = Join-Path $InstallPath "config.xml"
-$AuthFilePath       = Join-Path $ProgramDataPath "auth.json"
 # Invariant, so backup names are Gregorian whatever calendar the admin uses.
 $Timestamp          = (Get-Date).ToString("yyyyMMdd-HHmmss", [System.Globalization.CultureInfo]::InvariantCulture)
 $UsersRoot          = "C:\Users"
@@ -188,8 +187,8 @@ function Test-OutlookAIV1Config {
         return $false
     }
     $root = $Xml.DocumentElement
-    foreach ($name in @("CodexAuthPath", "VoiceModel", "ReasoningEffort", "WriteToolsEnabled",
-                        "EnabledWriteTools", "MaxBulkExportRows", "ModelCatalogClientVersion")) {
+    foreach ($name in @("VoiceModel", "ReasoningEffort", "WriteToolsEnabled",
+                        "EnabledWriteTools", "MaxBulkExportRows", "CustomBaseUrl", "CustomApiKey", "CustomModel")) {
         if ($null -ne $root.SelectSingleNode($name)) { return $false }
     }
     foreach ($name in @("ApiKey", "OpenAIApiKey", "WhisperModel", "TranscribeModel")) {
@@ -210,22 +209,22 @@ function Read-OutlookAIConfigXml {
 }
 
 # The Program Files config.xml to write, or $null to keep the existing file
-# exactly as it is. An update keeps the admin's v2 file (Model, VoiceModel,
-# MaxBulkExportRows, ModelCatalogClientVersion, ...), only adding a missing
-# CodexAuthPath, and leaves a file that isn't valid XML alone. A v1 file gets
-# the v2 template with its AdminPassword. With no config.xml, the template
-# takes what earlier installers carried over from the newest backup
-# (-BackupBytes): the AdminPassword and, from a v2 file, Model and
-# ModelCatalogClientVersion. Nothing else comes from Backups, which any
-# signed-in user can write to.
+# exactly as it is. An update keeps the admin's v2 file (VoiceModel,
+# MaxBulkExportRows, custom provider fields, ...) as it is, and leaves a file
+# that isn't valid XML alone. A v1 file gets the v2 template with its
+# AdminPassword. With no config.xml, the template takes only the
+# AdminPassword earlier installers carried over from the newest backup
+# (-BackupBytes). Nothing else comes from Backups, which any signed-in user
+# can write to. (The removed ChatGPT OAuth / model settings - CodexAuthPath,
+# ModelCatalogClientVersion, <Model> - are no longer written or carried over;
+# an existing file that still contains them is kept as-is and the add-in
+# simply ignores those elements.)
 function Get-OutlookAIGlobalConfig {
     param(
         [AllowNull()][byte[]]$PreviousBytes,
-        [AllowNull()][byte[]]$BackupBytes,
-        [string]$AuthPath = "C:\ProgramData\OutlookAI\auth.json"
+        [AllowNull()][byte[]]$BackupBytes
     )
     $carryFrom = $null
-    $carryModel = $false
     if ($null -ne $PreviousBytes -and $PreviousBytes.Length -gt 0) {
         try {
             $previous = Read-OutlookAIConfigXml $PreviousBytes
@@ -236,36 +235,18 @@ function Get-OutlookAIGlobalConfig {
             return $null
         }
         if (-not (Test-OutlookAIV1Config $previous)) {
-            if ($null -ne $previous.DocumentElement.SelectSingleNode("CodexAuthPath")) {
-                return $null
-            }
-            $node = $previous.CreateElement("CodexAuthPath")
-            $node.InnerText = $AuthPath
-            [void]$previous.DocumentElement.AppendChild($node)
-            return (Format-OutlookAIConfigXml $previous)
+            return $null
         }
         $carryFrom = $previous
     } elseif ($null -ne $BackupBytes -and $BackupBytes.Length -gt 0) {
         try { $carryFrom = Read-OutlookAIConfigXml $BackupBytes } catch { $carryFrom = $null }
-        $carryModel = $null -ne $carryFrom -and -not (Test-OutlookAIV1Config $carryFrom)
     }
 
-    $values = [ordered]@{ AdminPassword = "admin"; CodexAuthPath = $AuthPath }
+    $values = [ordered]@{ AdminPassword = "admin" }
     if ($null -ne $carryFrom -and $carryFrom.DocumentElement.Name -eq "Config") {
         $root = $carryFrom.DocumentElement
         $node = $root.SelectSingleNode("AdminPassword")
         if ($null -ne $node -and -not [string]::IsNullOrWhiteSpace($node.InnerText)) { $values["AdminPassword"] = $node.InnerText }
-        if ($carryModel) {
-            # Only in the shapes OutlookAI accepts.
-            $node = $root.SelectSingleNode("Model")
-            if ($null -ne $node -and $node.InnerText.Trim() -match '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$') {
-                $values["Model"] = $node.InnerText.Trim()
-            }
-            $node = $root.SelectSingleNode("ModelCatalogClientVersion")
-            if ($null -ne $node -and $node.InnerText.Trim() -match '^(rust-)?v?\d{1,9}\.\d{1,9}\.\d{1,9}([-+][0-9A-Za-z.+-]*)?$') {
-                $values["ModelCatalogClientVersion"] = $node.InnerText.Trim()
-            }
-        }
     }
 
     # Built as a document so every value is escaped, whatever it contains.
@@ -520,14 +501,14 @@ if ($null -eq $previousConfigBytes) {
 }
 
 try {
-    $v2Config = Get-OutlookAIGlobalConfig -PreviousBytes $previousConfigBytes -BackupBytes $latestBackupBytes -AuthPath $AuthFilePath
+    $v2Config = Get-OutlookAIGlobalConfig -PreviousBytes $previousConfigBytes -BackupBytes $latestBackupBytes
 } catch {
     if ($null -ne $previousConfigBytes) {
         Write-Host "  Could not check config.xml ($($_.Exception.Message)); leaving it as it is." -ForegroundColor Yellow
         $v2Config = $null
     } else {
         Write-Host "  Could not carry over settings from $($latestBackup.Name) ($($_.Exception.Message)); using the defaults." -ForegroundColor Yellow
-        $v2Config = Get-OutlookAIGlobalConfig -PreviousBytes $null -BackupBytes $null -AuthPath $AuthFilePath
+        $v2Config = Get-OutlookAIGlobalConfig -PreviousBytes $null -BackupBytes $null
     }
 }
 
@@ -548,8 +529,7 @@ if ($null -eq $v2Config) {
             Write-Host "  Wrote $ConfigFilePath" -ForegroundColor Gray
         } catch {
             # For example a read-only config.xml. OutlookAI works with the old
-            # file too (CodexAuthPath defaults to the same path), so the
-            # install carries on.
+            # file too, so the install carries on.
             Restore-OutlookAIConfigFile $ConfigFilePath
             Remove-Item -LiteralPath $newConfigPath -Force -ErrorAction SilentlyContinue
             Write-Host "  Could not update $ConfigFilePath ($($_.Exception.Message)); left it in place." -ForegroundColor Yellow
@@ -574,22 +554,20 @@ if (Test-Path $stagedVersionJson) {
 }
 Write-Host "  Done." -ForegroundColor Green
 
-# --- 6. Provision shared OAuth auth folder + ACL -------------------------
-Write-Host "[6/10] Provisioning shared OAuth auth folder..." -ForegroundColor Yellow
+# --- 6. Provision shared settings folder + ACL ---------------------------
+Write-Host "[6/10] Provisioning shared settings folder..." -ForegroundColor Yellow
 if (!(Test-Path $ProgramDataPath)) {
     New-Item -ItemType Directory -Path $ProgramDataPath -Force | Out-Null
 }
 
-# Shared per-server OAuth: any signed-in user on this server can read/write
-# auth.json. This is the accepted Phase 1 trade-off; if trust changes,
-# rotate the credential via Settings -> Sign Out + Sign In. The same folder
-# holds config.xml, where Settings saves for every user.
+# Shared per-server settings: any signed-in user on this server can
+# read/write config.xml, where Settings saves for every user.
 # By SID (S-1-5-11 = Authenticated Users): the name differs on non-English Windows.
 & icacls.exe $ProgramDataPath /grant "*S-1-5-11:(OI)(CI)M" /T | Out-Null
 if ($LASTEXITCODE -eq 0) {
     Write-Host "  Granted Authenticated Users: Modify on $ProgramDataPath" -ForegroundColor Gray
 } else {
-    Write-Host "  WARNING: could not grant Authenticated Users Modify on $ProgramDataPath (icacls exit $LASTEXITCODE). Sign-in and Settings will fail for users who can't write there." -ForegroundColor Yellow
+    Write-Host "  WARNING: could not grant Authenticated Users Modify on $ProgramDataPath (icacls exit $LASTEXITCODE). Settings will fail for users who can't write there." -ForegroundColor Yellow
 }
 Write-Host "  Done." -ForegroundColor Green
 
@@ -742,16 +720,12 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  Installation Complete!" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "ChatGPT OAuth shared on this server:" -ForegroundColor Yellow
-Write-Host "  $AuthFilePath" -ForegroundColor Yellow
-Write-Host "  Any signed-in user can read/write this file." -ForegroundColor Yellow
-Write-Host "  Only deploy to RDS servers where every interactive user is" -ForegroundColor Yellow
-Write-Host "  trusted with the OpenAI / ChatGPT account that signs in." -ForegroundColor Yellow
-Write-Host "  To rotate: have an admin open Outlook, click Settings, Sign Out," -ForegroundColor Yellow
-Write-Host "  then Sign In again. See Deploy\\README.txt." -ForegroundColor Yellow
+Write-Host "Shared settings live in:" -ForegroundColor Yellow
+Write-Host "  $ProgramDataPath\config.xml" -ForegroundColor Yellow
+Write-Host "  Configure the custom LLM provider (Base URL / API key / Model)" -ForegroundColor Yellow
+Write-Host "  in Settings. See Deploy\\README.txt." -ForegroundColor Yellow
 Write-Host ""
 Write-Host "Users will see 'AI Assistant' on the compose-window ribbon." -ForegroundColor White
-Write-Host "First action prompts for ChatGPT sign-in via the local browser." -ForegroundColor White
 Write-Host ""
 Write-Host "If add-in doesn't auto-load for existing users:" -ForegroundColor Yellow
 Write-Host "  - Have user run Enable-OutlookAI-User.ps1, OR"             -ForegroundColor Gray

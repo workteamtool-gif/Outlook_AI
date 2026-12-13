@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -16,75 +15,40 @@ namespace OutlookAI.Tests.Services
     [Collection("Config")]
     public class CodexChatServiceTests : IDisposable
     {
-        private readonly string _tmpDir;
-        private readonly string _authPath;
         private readonly ConfigStateScope _scope = new ConfigStateScope();
 
         public CodexChatServiceTests()
         {
-            _tmpDir = Path.Combine(Path.GetTempPath(), "outlookai-chat", Path.GetRandomFileName());
-            Directory.CreateDirectory(_tmpDir);
-            _authPath = Path.Combine(_tmpDir, "auth.json");
-            // Seed a fresh token so ProcessEmailAsync doesn't try to refresh.
-            File.WriteAllText(_authPath,
-                "{\"tokens\":{\"access_token\":\"sk-test\",\"id_token\":\"\","
-                + "\"refresh_token\":\"r1\",\"access_token_expires_at\":\""
-                + DateTimeOffset.UtcNow.AddHours(1).ToString("o")
-                + "\"},\"last_refresh\":\"" + DateTimeOffset.UtcNow.ToString("o") + "\"}");
+            Config.CustomBaseUrl = "https://custom.example.com/v1";
+            Config.CustomApiKey = "sk-test";
+            Config.CustomModel = "test-model";
         }
 
         public void Dispose()
         {
             _scope.Dispose();
-            try { Directory.Delete(_tmpDir, recursive: true); } catch { }
         }
 
         [Fact]
-        public async Task ProcessEmailAsync_SendsResponsesRequestWithBearer()
+        public async Task ProcessEmailAsync_SendsChatCompletionsRequestWithBearer()
         {
-            Config.Model = "gpt-5.5";
             var fake = new FakeHttpMessageHandler();
-            fake.QueueSse(HttpStatusCode.OK,
-                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello\"}\n\n"
-                + "data: {\"type\":\"response.output_text.delta\",\"delta\":\" world\"}\n\n"
-                + "data: {\"type\":\"response.completed\"}\n\n");
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
+            fake.QueueJson(HttpStatusCode.OK,
+                "{\"choices\":[{\"message\":{\"content\":\"Hello world\"}}]}");
             using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
+            using (var chat = new CodexChatService(chatHttp))
             {
                 var result = await chat.ProcessEmailAsync(
                     CodexChatService.ActionType.Proofread, "helo world");
 
                 Assert.Equal("Hello world", result);
                 Assert.Single(fake.Requests);
-                Assert.Equal("https://chatgpt.com/backend-api/codex/responses",
+                Assert.Equal("https://custom.example.com/v1/chat/completions",
                     fake.Requests[0].RequestUri.ToString());
                 Assert.Equal("Bearer sk-test",
                     fake.Requests[0].Headers.Authorization.ToString());
-                Assert.Contains("\"model\":\"gpt-5.5\"", fake.RequestBodies[0]);
-                Assert.Contains("\"stream\":true", fake.RequestBodies[0]);
-                Assert.Contains("\"store\":false", fake.RequestBodies[0]);
-            }
-        }
-
-        [Fact]
-        public async Task ProcessEmailAsync_PrefersOutputTextDoneOverAccumulatedDeltas()
-        {
-            var fake = new FakeHttpMessageHandler();
-            fake.QueueSse(HttpStatusCode.OK,
-                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"draft \"}\n\n"
-                + "data: {\"type\":\"response.output_text.done\",\"text\":\"FINAL\"}\n\n"
-                + "data: {\"type\":\"response.completed\"}\n\n");
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
-            using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
-            {
-                var result = await chat.ProcessEmailAsync(
-                    CodexChatService.ActionType.Revise, "any");
-
-                Assert.Equal("FINAL", result);
+                Assert.Contains("\"model\":\"test-model\"", fake.RequestBodies[0]);
+                Assert.Contains("\"stream\":false", fake.RequestBodies[0]);
             }
         }
 
@@ -94,17 +58,15 @@ namespace OutlookAI.Tests.Services
             var fake = new FakeHttpMessageHandler();
             fake.QueueText((HttpStatusCode)429, // TooManyRequests
                 "{\"detail\":\"rate limited\"}");
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
             using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
+            using (var chat = new CodexChatService(chatHttp))
             {
                 var ex = await Assert.ThrowsAsync<CodexBackendException>(
                     () => chat.ProcessEmailAsync(
                         CodexChatService.ActionType.Proofread, "x"));
 
                 Assert.Equal(429, (int)ex.StatusCode);
-                Assert.Contains("ChatGPT Codex backend error", ex.Message);
+                Assert.Contains("Custom LLM provider error", ex.Message);
                 Assert.Contains("rate limited", ex.Message);
             }
         }
@@ -120,51 +82,46 @@ namespace OutlookAI.Tests.Services
         [Fact]
         public async Task CompleteStructuredAsync_SendsTheImageAndAStrictSchema()
         {
-            Config.Model = "gpt-5.6-sol";
             var fake = new FakeHttpMessageHandler();
-            fake.QueueSse(HttpStatusCode.OK,
-                "data: {\"type\":\"response.output_text.done\",\"text\":\"{\\\"ok\\\":true}\"}\n\n"
-                + "data: {\"type\":\"response.completed\"}\n\n");
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
+            fake.QueueJson(HttpStatusCode.OK,
+                "{\"choices\":[{\"message\":{\"content\":\"{\\\"ok\\\":true}\"}}]}");
             using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
+            using (var chat = new CodexChatService(chatHttp))
             {
                 var text = await chat.CompleteStructuredAsync("instructions here", TextAndImage(), "page_plan", Schema(), "Low", CancellationToken.None);
 
                 Assert.Equal("{\"ok\":true}", text);
                 var body = JObject.Parse(fake.RequestBodies[0]);
-                Assert.Equal("gpt-5.6-sol", (string)body["model"]);
-                Assert.Equal("instructions here", (string)body["instructions"]);
-                var content = (JArray)body["input"][0]["content"];
-                Assert.Equal("input_image", (string)content[1]["type"]);
-                Assert.StartsWith("data:image/jpeg;base64,", (string)content[1]["image_url"]);
-                var format = body["text"]["format"];
-                Assert.Equal("json_schema", (string)format["type"]);
+                Assert.Equal("test-model", (string)body["model"]);
+                var messages = (JArray)body["messages"];
+                Assert.Equal("instructions here", (string)messages[0]["content"]);
+                var content = (JArray)messages[1]["content"];
+                Assert.Equal("text", (string)content[0]["type"]);
+                Assert.Equal("image_url", (string)content[1]["type"]);
+                Assert.StartsWith("data:image/jpeg;base64,", (string)content[1]["image_url"]["url"]);
+                var format = body["response_format"]["json_schema"];
+                Assert.Equal("json_schema", (string)body["response_format"]["type"]);
                 Assert.Equal("page_plan", (string)format["name"]);
                 Assert.True((bool)format["strict"]);
                 Assert.True(JToken.DeepEquals(Schema(), format["schema"]));
-                Assert.Equal("low", (string)body["reasoning"]["effort"]);
-                Assert.False((bool)body["store"]);
-                Assert.True((bool)body["stream"]);
+                Assert.Equal("low", (string)body["reasoning_effort"]);
+                Assert.False((bool)body["stream"]);
                 Assert.Null(body["tools"]);
             }
         }
 
         [Fact]
-        public async Task CompleteStructuredAsync_OmitsAnEffortTheModelDoesntTake()
+        public async Task CompleteStructuredAsync_AutoEffort_OmitsReasoningEffort()
         {
-            Config.Model = "gpt-5.5";
             var fake = new FakeHttpMessageHandler();
-            fake.QueueSse(HttpStatusCode.OK, "data: {\"type\":\"response.output_text.done\",\"text\":\"{}\"}\n\n");
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
+            fake.QueueJson(HttpStatusCode.OK,
+                "{\"choices\":[{\"message\":{\"content\":\"{}\"}}]}");
             using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
+            using (var chat = new CodexChatService(chatHttp))
             {
-                await chat.CompleteStructuredAsync("i", TextAndImage(), "page_plan", Schema(), "Ultra", CancellationToken.None);
+                await chat.CompleteStructuredAsync("i", TextAndImage(), "page_plan", Schema(), "Auto", CancellationToken.None);
 
-                Assert.Equal(JTokenType.Null, JObject.Parse(fake.RequestBodies[0])["reasoning"].Type);
+                Assert.Null(JObject.Parse(fake.RequestBodies[0])["reasoning_effort"]);
             }
         }
 
@@ -178,10 +135,8 @@ namespace OutlookAI.Tests.Services
                 response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(7));
                 return response;
             });
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
             using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
+            using (var chat = new CodexChatService(chatHttp))
             {
                 var ex = await Assert.ThrowsAsync<CodexBackendException>(
                     () => chat.CompleteStructuredAsync("i", TextAndImage(), "page_plan", Schema(), "Low", CancellationToken.None));
@@ -189,30 +144,6 @@ namespace OutlookAI.Tests.Services
                 Assert.Equal(429, (int)ex.StatusCode);
                 Assert.Equal(TimeSpan.FromSeconds(7), ex.RetryAfter);
                 Assert.Contains("slow down", ex.Message);
-            }
-        }
-
-        // Headers arrive, then the body stalls: the per-image timeout and Cancel must still end the call.
-        [Fact]
-        public async Task CompleteStructuredAsync_StalledStream_EndsWhenCancelled()
-        {
-            var stalling = new StallingStream(System.Text.Encoding.UTF8.GetBytes(
-                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"{\"}\n\n"));
-            var fake = new FakeHttpMessageHandler();
-            fake.QueueRaw(HttpStatusCode.OK, new StreamContent(stalling));
-            using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(_authPath, authHttp))
-            using (var chatHttp = new HttpClient(fake))
-            using (var chat = new CodexChatService(auth, chatHttp))
-            using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
-            {
-                // On a pool thread, so a read that blocks its thread can't hang the test.
-                var call = Task.Run(() => chat.CompleteStructuredAsync("i", TextAndImage(), "page_plan", Schema(), "Low", cts.Token));
-                var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(10)));
-
-                Assert.Same(call, finished);
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
-                Assert.True(stalling.Disposed);
             }
         }
     }

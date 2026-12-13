@@ -3,11 +3,13 @@ using System;
 namespace OutlookAI.Services.Models
 {
     /// <summary>
-    /// Spelling of reasoning efforts. The Codex backend and model catalog use
-    /// lowercase wire values ("xhigh"); dropdowns and config.xml use the display
-    /// spelling ("XHigh"). <see cref="Auto"/> is the app's own option meaning
-    /// "omit the reasoning field": the model then uses its default (medium on
-    /// current models).
+    /// Spelling of reasoning efforts. Providers use lowercase wire values
+    /// ("xhigh"); dropdowns and config.xml use the display spelling ("XHigh").
+    /// <see cref="Auto"/> is the app's own option meaning "omit the reasoning
+    /// field": the model then uses its default (medium on current models).
+    /// There is no per-model catalog: <see cref="All"/> is the generic list
+    /// offered for every model, and an effort a provider does not accept is
+    /// its own error to report.
     /// </summary>
     public static class ReasoningEffortNames
     {
@@ -20,6 +22,12 @@ namespace OutlookAI.Services.Models
         /// (<see cref="ToConfigValue"/>).
         /// </summary>
         public const string LegacyNone = "None";
+
+        /// <summary>Every effort the dropdowns offer, Auto first.</summary>
+        public static readonly string[] All =
+        {
+            Auto, "Minimal", "Low", "Medium", "High", "XHigh", "Max"
+        };
 
         public static string ToDisplay(string wire)
         {
@@ -54,6 +62,44 @@ namespace OutlookAI.Services.Models
         public static string ToConfigValue(string effort)
         {
             return IsAuto(effort) ? LegacyNone : effort;
+        }
+
+        /// <summary>
+        /// Canonical display spelling when <paramref name="effort"/> is Auto
+        /// (or its legacy name None) or one of <see cref="All"/> (wire values
+        /// like "xhigh" included); otherwise null.
+        /// </summary>
+        public static string NormalizeEffort(string effort)
+        {
+            if (string.IsNullOrWhiteSpace(effort)) return null;
+            if (IsAuto(effort)) return Auto;
+            var trimmed = effort.Trim();
+            foreach (var display in All)
+            {
+                if (string.Equals(display, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    return display;
+                }
+            }
+            var fromWire = ToDisplay(trimmed.ToLowerInvariant());
+            foreach (var display in All)
+            {
+                if (string.Equals(display, fromWire, StringComparison.OrdinalIgnoreCase))
+                {
+                    return display;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Wire value for <paramref name="effort"/>, or null for Auto (omit
+        /// the field, so the provider's default applies).
+        /// </summary>
+        public static string ToWireValue(string effort)
+        {
+            if (IsAuto(effort)) return null;
+            return effort.Trim().ToLowerInvariant();
         }
     }
 }

@@ -46,31 +46,16 @@ namespace OutlookAI.QuickTools
                 if (mail == null) return;
 
                 var addIn = Globals.ThisAddIn;
-                var auth = addIn?.AuthService;
                 var chat = addIn?.ChatService;
-                if (chat == null || (!Config.IsCustomProvider && auth == null))
+                if (chat == null)
                 {
                     Info(owner, "OutlookAI isn't ready. Restart Outlook and try again.");
                     return;
                 }
-                if (Config.IsCustomProvider)
+                if (!Config.IsCustomProviderConfigured())
                 {
-                    if (!Config.IsCustomProviderConfigured())
-                    {
-                        Info(owner, "Custom LLM provider is not configured. Open Settings to set Base URL and Model.");
-                        return;
-                    }
-                }
-                else
-                {
-                    var authStatus = auth.GetStatus();
-                    if (authStatus.State != AuthState.Authenticated)
-                    {
-                        Info(owner, authStatus.State == AuthState.Error
-                            ? "OutlookAI couldn't read its ChatGPT sign-in: " + authStatus.Message + "\n\n" + CodexAuthService.NotSignedInMessage
-                            : CodexAuthService.NotSignedInMessage);
-                        return;
-                    }
+                    Info(owner, "Custom LLM provider is not configured. Open Settings to set Base URL and Model.");
+                    return;
                 }
 
                 var subject = Safe(() => mail.Subject) ?? "";
@@ -145,10 +130,6 @@ namespace OutlookAI.QuickTools
                 {
                     review?.Dispose();
                 }
-            }
-            catch (NotSignedInException ex)
-            {
-                Info(OwnerWindow.Alive(owner), ex.Message);
             }
             catch (Exception ex)
             {

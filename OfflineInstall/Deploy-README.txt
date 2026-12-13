@@ -39,18 +39,18 @@ WHAT THE INSTALLER DOES
 4. Copies the published build to:
      C:\Program Files\OutlookAI
 5. Keeps C:\Program Files\OutlookAI\config.xml as it is on an update, so
-   hand-set values (Model, VoiceModel, MaxBulkExportRows,
-   ModelCatalogClientVersion, ...) survive; a missing CodexAuthPath is
-   added. The file is never removed along with the old build, so an install
-   that stops partway leaves it in place for the next run. A file that
-   isn't valid XML is left for you to fix (the installer warns). A fresh
-   install, or a v1 (Claude-era) file, gets the v2 template: the
-   AdminPassword carried over, plus CodexAuthPath. It sets no Model, so the
-   default is the top model in the ChatGPT model list.
-6. Creates the shared folder for the sign-in, Settings and model list:
+   hand-set values (VoiceModel, MaxBulkExportRows, ...) survive. The file
+   is never removed along with the old build, so an install that stops
+   partway leaves it in place for the next run. A file that isn't valid
+   XML is left for you to fix (the installer warns). A fresh install, or a
+   v1 (Claude-era) file, gets the v2 template with just the AdminPassword
+   (carried over when there was one). Older files may still contain the
+   removed ChatGPT settings (CodexAuthPath, Model,
+   ModelCatalogClientVersion); they are kept as-is and ignored.
+6. Creates the shared folder for Settings:
      C:\ProgramData\OutlookAI
-   with Authenticated Users: Modify (RDS shared-credential model), and
-   warns if that permission can't be set.
+   with Authenticated Users: Modify, and warns if that permission can't
+   be set.
 7. Renames any per-user v1 (Claude-era) %APPDATA%\OutlookAI\config.xml to
    <name>.v1.backup.<timestamp>. Per-user files that Settings saved before
    v2.2.2 are kept, but the server-wide C:\ProgramData\OutlookAI\config.xml
@@ -94,13 +94,12 @@ Steps:
 
 3. Open Outlook -> Home tab -> AI Assistant group -> Settings.
 
-4. Enter the admin password (default: admin) -> ChatGPT Account -> Sign In.
-   The default browser opens the ChatGPT OAuth consent page (the consent
-   screen says "Codex CLI" because OutlookAI reuses the public Codex
-   client_id; this is expected).
+4. Enter the admin password (default: admin) -> AI Behavior: set the
+   custom provider's Base URL (e.g. https://api.openai.com/v1), API key
+   (optional for a local server) and Model name - or click Fetch Models
+   to list what the provider offers - then click Save AI Settings.
 
-5. Sign in. The browser confirms and Settings shows "Signed in as ...".
-   Then change the admin password: New Admin Password -> Save Password.
+5. Change the admin password: New Admin Password -> Save Password.
 
 6. Verification:
      SHA256 of C:\Program Files\OutlookAI\OutlookAI.dll matches the
@@ -110,7 +109,7 @@ Steps:
 SHAPE B - MULTI-USER RDS / TERMINAL SERVER
 -------------------------------------------
 Use case: shared server where many interactive users open Outlook with
-their own profile and you want the same ChatGPT credential to back all of
+their own profile and you want the same provider settings to serve all of
 them.
 
 Steps:
@@ -126,11 +125,11 @@ Steps:
 
 3. Designate one admin user as the "first run" user. Have them log in,
    open Outlook, click Settings in the AI Assistant group on the Home tab,
-   enter the admin password (default: admin) and click Sign In. The OAuth
-   browser flow runs once; the resulting auth.json is shared with every
-   user on this server. Then change the admin password (New Admin
-   Password -> Save Password), since every user on the server sees the
-   Settings button.
+   enter the admin password (default: admin), set the custom provider's
+   Base URL, API key and Model name under AI Behavior, and click Save AI
+   Settings. Those settings are shared with every user on this server.
+   Then change the admin password (New Admin Password -> Save Password),
+   since every user on the server sees the Settings button.
 
 Exports: where Folder Redirection points Documents at a network share,
 Excel/PDF exports go to %LOCALAPPDATA%\OutlookAI\Reports\ instead of
@@ -139,30 +138,27 @@ Documents\OutlookAI\Reports\.
 Later versions install from Settings -> Updates (see UPDATES below).
 
 
-ACCEPTED RISK - SHARED OAuth CREDENTIAL
+ACCEPTED RISK - SHARED SETTINGS
 ----------------------------------------
-auth.json sits in C:\ProgramData\OutlookAI with Authenticated Users:
-Modify. Any signed-in interactive user on this server can:
-  - Read auth.json and copy tokens off the box.
-  - Use those tokens to call OpenAI directly until revoked.
-  - Delete or corrupt auth.json (signs everyone out).
-  - Replace auth.json with their own ChatGPT tokens (other users'
-    traffic then bills to the attacker's ChatGPT account and the
-    attacker can observe every call).
-  - Edit models.json or config.xml there. config.xml holds the Settings
-    every user gets, including the admin password (in plain text), the
-    model and which write tools are on.
+C:\ProgramData\OutlookAI\config.xml sits there with Authenticated Users:
+Modify, and it holds what Settings saves for every user - including the
+admin password and the provider API key, in plain text. Any signed-in
+interactive user on this server can:
+  - Read config.xml and copy the API key / admin password off the box.
+  - Replace config.xml with their own provider settings (everyone's
+    traffic then goes to that provider, billed to that account).
+  - Edit the admin password or which write tools are on.
 
 Only deploy this build to RDS servers where every interactive user is
-trusted with the ChatGPT account that signs in.
+trusted not to abuse the shared settings and API key.
 
 
 SETTINGS (ALL USERS)
 --------------------
 Settings (the Settings button in the ribbon's AI Assistant group, or the
 gear on the compose pane's Actions tab; admin password, default "admin")
-saves the model, reasoning effort, write tools and admin password for
-every user on the machine, in:
+saves the custom provider (Base URL, API key, Model), reasoning effort,
+write tools and admin password for every user on the machine, in:
 
   C:\ProgramData\OutlookAI\config.xml
 
@@ -170,12 +166,11 @@ Each user's Outlook reads it the next time it starts. Settings opens on
 what is saved there now and saves only what you change, so two admins
 don't overwrite each other's changes.
 
-After the first Settings save that file holds all five of these settings,
-so to change one by hand, edit it there: the same setting in
+After the first Settings save that file holds all of these settings, so
+to change one by hand, edit it there: the same setting in
 C:\Program Files\OutlookAI\config.xml only applies while the ProgramData
 file doesn't have it. The Program Files file is the only place for
-CodexAuthPath, VoiceModel, MaxBulkExportRows and ModelCatalogClientVersion
-(see SERVER SETTINGS below).
+VoiceModel and MaxBulkExportRows (see SERVER SETTINGS below).
 
 Before v2.2.2, Settings also saved a copy per user in
 %APPDATA%\OutlookAI\config.xml, which kept overriding later changes for
@@ -194,49 +189,26 @@ C:\Program Files\OutlookAI\config.xml is only edited by hand; updates keep
 it. Besides fallbacks for the Settings above, it holds settings the
 Settings dialog doesn't show:
 
-  CodexAuthPath              where the shared ChatGPT sign-in is stored
-                             (default C:\ProgramData\OutlookAI\auth.json)
   VoiceModel                 the voice transcription model
                              (default gpt-realtime-1.5)
   MaxBulkExportRows          the most messages one complete-list Excel
                              export collects (default 2000, at most 10000)
-  ModelCatalogClientVersion  the Codex version the model list request
-                             identifies as (blank = latest; see MODEL LIST)
 
 Each user's Outlook reads it the next time it starts.
 
 
-MODEL LIST (models.json)
-------------------------
-The model dropdown and each model's reasoning efforts come from the model
-catalog ChatGPT publishes for the signed-in account. Settings -> AI
-Behavior -> Update Models fetches it and caches it to:
+CUSTOM PROVIDER MODELS
+----------------------
+There is no built-in model catalog anymore. Settings -> AI Behavior holds
+the provider's Base URL, API key and Model name (free text; click Fetch
+Models to list what GET /models on that provider offers). The reasoning
+effort dropdown offers the same generic list (Auto, Minimal, Low, Medium,
+High, XHigh, Max) for every model; Auto omits the field so the provider
+uses its own default. If a provider rejects an effort value, pick Auto.
 
-  C:\ProgramData\OutlookAI\models.json        (shared, every user)
-  %LOCALAPPDATA%\OutlookAI\models.json        (per-user fallback)
-
-Other users pick it up the next time Outlook starts; open task panes on
-this machine refresh their effort lists right away. Until the first
-refresh, and whenever a newer OutlookAI build ships a newer list than the
-cached one, OutlookAI uses the list it shipped with. New OpenAI models and
-effort levels appear after an Update Models; no reinstall needed.
-
-When the catalog announces a retirement (e.g. gpt-5.5 on 2026-10-14),
-Settings shows it and requests move to the announced replacement once the
-date passes, even after the retired model drops out of the list (for up to
-a year). The saved choice in config.xml is not rewritten; Settings opens on
-the replacement, and picking a model there and saving makes it permanent. A
-model that is merely
-missing from the list (ChatGPT filters it by Codex version and plan) is not
-treated as retired: if config names it, requests keep using it and Settings
-says it isn't in the list.
-
-The catalog request identifies as the latest Codex CLI release (looked up
-on api.github.com/repos/openai/codex), because ChatGPT only lists models
-that release supports. If that lookup is blocked, pin a version in
-C:\Program Files\OutlookAI\config.xml:
-
-  <ModelCatalogClientVersion>0.156.0</ModelCatalogClientVersion>
+Older installs may still have a C:\ProgramData\OutlookAI\models.json
+cache from the removed ChatGPT catalog refresh. It is no longer read;
+delete it if you like.
 
 
 UPDATES
@@ -266,14 +238,15 @@ Quick Tools -> "Clean up images -> PDF" (Home tab on the selected email, or
 the Message tab of an opened email) turns the images in an email (pasted in
 or attached) into one PDF of flat, upright, high-contrast pages:
 
-- ChatGPT judges each image (document page, or a logo/signature to leave
-  out) and finds the page's corners. It never redraws a page.
+- The configured provider judges each image (document page, or a
+  logo/signature to leave out) and finds the page's corners. It never
+  redraws a page.
 - The add-in flattens and cleans each page, then shows a review window
   (drop, reorder, rotate, original vs cleaned, color).
 - Save PDF asks where to save (starting in the Reports folder) and opens it.
 
-Images are sent to ChatGPT, downscaled, through the same sign-in as the
-rest of OutlookAI, like email text already is. Working copies go to
+Images are sent to the configured provider, downscaled, like email text
+already is. Working copies go to
 %LOCALAPPDATA%\OutlookAI\QuickTools and are deleted when the window closes.
 Any user can run it; it doesn't need the admin password.
 
@@ -286,20 +259,18 @@ megapixels are listed the same way.
 
 ROTATING CREDENTIALS
 --------------------
-OutlookAI can't revoke tokens remotely; rotation is a manual two-step:
+To rotate the provider API key:
 
 1. On the RDS server, as any user who knows the OutlookAI admin password:
    - Open Outlook -> Home tab -> AI Assistant group -> Settings.
    - Enter the OutlookAI admin password.
-   - Click "Sign Out" in the ChatGPT Account section.
-   - Click "Sign In" and authenticate with the new ChatGPT account.
-   - If the new account is on a different plan, click AI Behavior ->
-     Update Models so the model list matches it (Settings flags a list
-     fetched for a different account).
+   - Replace the API key under AI Behavior and click Save AI Settings.
+   - Revoke the old key at the provider.
 
-2. From the OpenAI side (recommended after any suspected leak):
-   - Sign the previous account out at https://chatgpt.com/#settings
-     (rotates session tokens server-side).
+The admin password itself rotates the same way: New Admin Password ->
+Save Password. Note it is stored in plain text in the shared config.xml
+(see ACCEPTED RISK above), so rotation only helps together with trusting
+everyone who can read that file.
 
 
 SHAPE C - IT-MANAGED IMAGE / SILENT INSTALL
@@ -333,8 +304,10 @@ Then bake the installer into the image:
    if ($staged -ne $installed) { throw "OutlookAI DLL hash mismatch" }
 
 4. First-run experience for end users: open Outlook -> AI Assistant ->
-   first action triggers the OAuth flow per user (or, on RDS-style images,
-   relies on the shared auth.json from Shape B).
+   first action opens Settings if the provider is not configured yet
+   (admin password, then Base URL / API key / Model under AI Behavior).
+   On RDS-style images, pre-configure C:\ProgramFiles\OutlookAI\config.xml
+   or the shared C:\ProgramData\OutlookAI\config.xml from Shape B.
 
 
 VERIFICATION (all shapes)
@@ -343,7 +316,8 @@ VERIFICATION (all shapes)
 2. Outlook ribbon shows the AI Assistant group.
 3. Click AI Assistant -> taskpane opens.
 4. Click a Quick Action / type a chat message -> response streams in.
-5. C:\ProgramData\OutlookAI\auth.json exists (after first sign-in).
+5. Settings -> AI Behavior shows a Base URL and Model, and a chat
+   message streams a reply.
 6. (Optional) SHA256 of installed OutlookAI.dll matches staged build.
 
 
@@ -366,19 +340,14 @@ Add-in shows in list but won't load / keeps unchecking:
   4. Event Viewer -> Windows Logs -> Application -> look for "Outlook"
      or ".NET Runtime" errors.
 
-OAuth sign-in doesn't open a browser:
-  - Confirm the user has a default browser configured.
-  - Confirm http://localhost:1455 is not blocked locally; the installer
-    does not modify firewall rules because the listener is loopback only.
-
-Sign-in returns immediately with "OAuth state mismatch":
-  - Click Sign In again; this is usually a stale browser tab racing the
-    fresh authorize URL.
-
-ChatGPT Codex backend returns 4xx:
-  - 401: token rotated remotely; click Sign Out then Sign In.
-  - 429: ChatGPT subscription rate-limited; wait or upgrade plan.
-  - 403 with HTML body: Cloudflare challenge; retry once.
+Provider returns 4xx/5xx:
+  - 401: the API key in Settings is missing or wrong; update it under
+    AI Behavior -> Save AI Settings.
+  - 404 on /chat/completions: check the Base URL (it should end at the
+    API root, e.g. https://api.openai.com/v1) and the Model name.
+  - 429: rate-limited by the provider; wait or upgrade the plan.
+  - Connection failures: check the provider is reachable from the server
+    (for a local server, that it runs on the same machine/network).
 
 Realtime voice fails with "beta_api_shape_disabled":
   - Should not happen on this build (no OpenAI-Beta header is sent).
@@ -406,11 +375,12 @@ UNINSTALL
 This removes:
   - HKLM Outlook add-in registration (64-bit + WOW6432Node).
   - C:\Program Files\OutlookAI install directory.
-  - C:\ProgramData\OutlookAI\auth.json + sidecar refresh lock.
+  - Any leftover auth.json OAuth credential files from older versions.
 
 It keeps, on purpose, so a reinstall picks them up:
   - C:\ProgramData\OutlookAI\config.xml (the Settings for every user,
-    including the admin password) and models.json.
+    including the admin password). An old models.json cache, if present,
+    is also left; the add-in no longer reads it.
   - C:\ProgramData\OutlookAI\Backups, for rollback.
 Delete C:\ProgramData\OutlookAI as well to remove everything. Each user's
 %LOCALAPPDATA%\OutlookAI and %APPDATA%\OutlookAI stay in their profile.

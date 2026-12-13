@@ -1,12 +1,8 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Net.Http;
 using System.Reflection;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using OutlookAI.Services;
 using OutlookAI.Tests.Helpers;
 using Xunit;
 
@@ -33,31 +29,6 @@ namespace OutlookAI.Tests
             typeof(SettingsForm).GetMethod("BtnLogin_Click", Private).Invoke(form, new object[] { null, EventArgs.Empty });
         }
 
-        // The not-signed-in error names the ribbon's Settings button, which
-        // makes no sense inside Settings: Refresh says "Not signed in" instead.
-        [Fact]
-        public void Refresh_WhenSignedOut_ShowsNotSignedIn()
-        {
-            Directory.CreateDirectory(_dir);
-            using (var http = new HttpClient(new FakeHttpMessageHandler()))
-            using (var auth = new CodexAuthService(Path.Combine(_dir, "auth.json"), http))
-            {
-                Sta.Run(() =>
-                {
-                    using (var form = new SettingsForm(auth))
-                    {
-                        var refresh = (Task)typeof(SettingsForm).GetMethod("RefreshAsync", Private).Invoke(form, null);
-                        var deadline = Stopwatch.StartNew();
-                        while (!refresh.IsCompleted && deadline.Elapsed < TimeSpan.FromSeconds(10)) Application.DoEvents();
-                        Assert.True(refresh.IsCompleted, "Refresh didn't finish");
-                        refresh.GetAwaiter().GetResult();
-
-                        Assert.Equal("לא מחובר", Field<Label>(form, "_lblAccountStatus").Text);
-                    }
-                });
-            }
-        }
-
         // Every user can open Settings from the ribbon, and the docs print the
         // default password, so Settings says when it's still in use.
         [Fact]
@@ -66,7 +37,7 @@ namespace OutlookAI.Tests
             Config.AdminPassword = "admin";
             Sta.Run(() =>
             {
-                using (var form = new SettingsForm((CodexAuthService)null))
+                using (var form = new SettingsForm())
                 {
                     LogIn(form, "admin");
 
@@ -95,12 +66,12 @@ namespace OutlookAI.Tests
             Config.AdminPassword = "s3cret";
             Sta.Run(() =>
             {
-                using (var form = new SettingsForm((CodexAuthService)null))
+                using (var form = new SettingsForm())
                 {
                     LogIn(form, "s3cret");
 
                     var label = Field<Label>(form, "_lblNewPassword");
-                    Assert.Equal("New Admin Password (leave blank to keep):", label.Text);
+                    Assert.Equal("סיסמת מנהל חדשה (השאר ריק לשמירה):", label.Text);
                     Assert.NotEqual(Color.DarkRed, label.ForeColor);
                 }
             });
