@@ -323,17 +323,73 @@
     return 'OutlookAI Report';
   }
 
-  function createExportPdfButton(messageId) {
-    var btn = elt('button', 'msg-action msg-action-pdf', 'PDF');
+  var CLIPBOARD_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+  var CHECK_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  function copyTextToClipboard(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onDone, function() {
+        fallbackCopyText(text, onDone);
+      });
+      return;
+    }
+    fallbackCopyText(text, onDone);
+  }
+
+  function fallbackCopyText(text, onDone) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      if (document.execCommand('copy') && onDone) onDone();
+    } catch (e) {
+    } finally {
+      document.body.removeChild(ta);
+    }
+  }
+
+  function createCopyResponseButton(messageId) {
+    var btn = elt('button', 'msg-action msg-action-copy');
     btn.type = 'button';
-    btn.title = 'שמור הודעה כ-PDF';
-    btn.setAttribute('aria-label', 'שמור הודעה כ-PDF');
+    btn.innerHTML = CLIPBOARD_ICON_SVG;
+    btn.title = 'Copy response';
+    btn.setAttribute('aria-label', 'Copy response');
     btn.disabled = true;
-    btn.dataset.defaultText = btn.textContent;
     btn.addEventListener('click', function() {
-      handleExportPdf(messageId);
+      handleCopyResponse(messageId);
     });
     return btn;
+  }
+
+  function handleCopyResponse(messageId) {
+    var entry = assistantMessages[messageId];
+    if (!entry || !entry.complete || !entry.copyButton) return;
+
+    var text = entry.raw;
+    if (text === undefined || text === null || text === '') {
+      text = entry.content ? entry.content.innerText : '';
+    }
+    text = String(text || '');
+
+    var btn = entry.copyButton;
+    copyTextToClipboard(text, function() {
+      if (btn._copyTimer) clearTimeout(btn._copyTimer);
+      btn.innerHTML = CHECK_ICON_SVG;
+      btn.title = 'Copied to clipboard';
+      btn.setAttribute('aria-label', 'Copied to clipboard');
+      btn.dataset.copied = '1';
+      btn._copyTimer = setTimeout(function() {
+        btn.innerHTML = CLIPBOARD_ICON_SVG;
+        btn.title = 'Copy response';
+        btn.setAttribute('aria-label', 'Copy response');
+        delete btn.dataset.copied;
+        btn._copyTimer = null;
+      }, 5000);
+    });
   }
 
   function setExportButtonPending(messageId, pending) {
@@ -399,8 +455,8 @@
       node.dataset.messageId = id;
       node.dataset.state = 'streaming';
       node.classList.add('is-streaming');
-      var exportButton = createExportPdfButton(id);
-      node.appendChild(exportButton);
+      var copyButton = createCopyResponseButton(id);
+      node.appendChild(copyButton);
       var content = elt('div', 'msg-content');
       content.innerHTML = renderMarkdown(initialText || '');
       node.appendChild(content);
@@ -410,7 +466,7 @@
         content: content,
         raw: initialText || '',
         complete: false,
-        exportButton: exportButton
+        copyButton: copyButton
       };
       scrollToBottom();
     },
@@ -437,6 +493,7 @@
       entry.container.classList.remove('is-streaming');
       if (opts.stopped) entry.container.classList.add('msg-stopped');
       if (opts.error) entry.container.classList.add('msg-error');
+      if (entry.copyButton) entry.copyButton.disabled = !entry.complete;
       resetExportButton(id);
       scrollToBottom();
     },

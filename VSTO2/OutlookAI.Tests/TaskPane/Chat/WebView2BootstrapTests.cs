@@ -206,7 +206,9 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.Contains("export_pdf", chatJs);
             Assert.Contains("content_markdown", chatJs);
             Assert.Contains("filename_hint", chatJs);
-            Assert.Contains("Save message as PDF", chatJs);
+            Assert.Contains("Copy response", chatJs);
+            Assert.Contains("Copied to clipboard", chatJs);
+            Assert.Contains("createCopyResponseButton", chatJs);
             Assert.Contains("entry.raw", chatJs);
             Assert.Contains("setExportButtonPending", chatJs);
             Assert.Contains("resetExportButton", chatJs);
@@ -215,7 +217,7 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.Contains("heading.replace(/\\s+#+\\s*$/, '')", chatJs);
             Assert.DoesNotContain("^#{1,3}\\s+(.+?)\\s*#*\\s*$", chatJs);
 
-            Assert.Contains(".msg-action-pdf", stylesCss);
+            Assert.Contains(".msg-action-copy", stylesCss);
             Assert.Contains(".msg-assistant:hover .msg-action", stylesCss);
             Assert.Contains(".msg-assistant.is-streaming .msg-action", stylesCss);
             Assert.Contains(".msg-action:disabled", stylesCss);

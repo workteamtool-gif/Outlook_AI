@@ -166,6 +166,19 @@ html, body {
   transition: opacity 120ms ease-in-out;
 }
 .msg-action-pdf { min-width: 30px; }
+.msg-action-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+.msg-action[data-copied="1"] {
+  opacity: 1;
+  color: var(--tool-ok);
+  border-color: var(--tool-ok);
+}
 .msg-assistant:hover .msg-action,
 .msg-action:focus {
   opacity: 1;
