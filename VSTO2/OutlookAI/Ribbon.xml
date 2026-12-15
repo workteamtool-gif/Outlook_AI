@@ -90,15 +90,14 @@
 				</group>
 			</tab>
 		</tabs>
-		<!-- Context menu on a mail item (Explorer list or opened mail). -->
-		<contextMenus>
-			<contextMenu idMso="ContextMenuMailItem">
-				<button id="ctxReferenceMail"
-						label="הפנה לצ'אט"
-						onAction="OnReferenceMailClick"
-						imageMso="MailForward"
-						supertip="שולח הודעה זו לצ'אט של OutlookAI כהקשר למודל." />
-			</contextMenu>
-		</contextMenus>
+		<!--
+		  NOTE (ribbon regression fix): a <contextMenus> section was here
+		  (ContextMenuMailItem -> OnReferenceMailClick) and the custom ribbon
+		  stopped appearing entirely. One schema-invalid construct makes
+		  Office drop the whole customUI document, so the context-menu entry
+		  is removed until it can be validated on a machine with classic
+		  Outlook. The "הפנה לצ'אט" ribbon buttons remain and cover the
+		  feature. Do not re-add <contextMenus> without on-machine validation.
+		-->
 	</ribbon>
 </customUI>

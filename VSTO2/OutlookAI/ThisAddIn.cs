@@ -13,12 +13,54 @@ namespace OutlookAI
 {
     public partial class ThisAddIn
     {
-        public CodexChatService ChatService { get; private set; }
-        public RealtimeVoiceService VoiceService { get; private set; }
+        // Services are lazy-initialized on first use, NOT in ThisAddIn_Startup.
+        // Startup runs on the Outlook UI thread during add-in load, BEFORE
+        // Office builds the ribbon (GetCustomUI). Constructing the chat
+        // service there forces first-touch JIT of System.Net.Http, and
+        // LiveAdvancedSearchHost subscribes to a COM event — together with
+        // antivirus scanning of the freshly deployed DLL that blocked the
+        // UI thread for ~8s on cold load, past Office's slow-load threshold:
+        // the add-in loaded (Startup ran) but the ribbon never appeared and
+        // GetCustomUI was never reached. Deferring construction to first
+        // pane/button use (already on the UI thread, user-initiated) keeps
+        // Startup near-instant so Office proceeds straight to the ribbon.
+        private readonly Lazy<CodexChatService> _chatService =
+            new Lazy<CodexChatService>(() => new CodexChatService());
+        private readonly Lazy<RealtimeVoiceService> _voiceService =
+            new Lazy<RealtimeVoiceService>(() => new RealtimeVoiceService());
+        // AdvancedSearch host/runner/classifier are built together on first
+        // access (EnsureAdvancedSearchServices) for pane Bind().
+        private readonly object _advancedSearchLock = new object();
+        private OutlookAI.Services.Tools.IOutlookAdvancedSearchRunner _advancedSearchRunner;
+        private OutlookAI.Services.Tools.IFolderClassifier _folderClassifier;
+
+        public CodexChatService ChatService => _chatService.Value;
+        public RealtimeVoiceService VoiceService => _voiceService.Value;
         public OutlookThreadMarshaller OutlookMarshaller { get; private set; }
         public IdResolver IdResolver { get; private set; }
-        public OutlookAI.Services.Tools.IOutlookAdvancedSearchRunner AdvancedSearchRunner { get; private set; }
-        public OutlookAI.Services.Tools.IFolderClassifier FolderClassifier { get; private set; }
+        public OutlookAI.Services.Tools.IOutlookAdvancedSearchRunner AdvancedSearchRunner
+        {
+            get { EnsureAdvancedSearchServices(); return _advancedSearchRunner; }
+        }
+        public OutlookAI.Services.Tools.IFolderClassifier FolderClassifier
+        {
+            get { EnsureAdvancedSearchServices(); return _folderClassifier; }
+        }
+
+        private void EnsureAdvancedSearchServices()
+        {
+            if (_advancedSearchRunner != null) return;
+            lock (_advancedSearchLock)
+            {
+                if (_advancedSearchRunner != null) return;
+                var host = new OutlookAI.Services.Tools.LiveAdvancedSearchHost(
+                    this.Application, OutlookMarshaller, IdResolver);
+                _advancedSearchHost = host;
+                _advancedSearchRunner = new OutlookAI.Services.Tools.OutlookAdvancedSearchRunner(host);
+                _folderClassifier = new OutlookAI.Services.Tools.FolderClassifier();
+                TraceLog.Write("AdvancedSearch services constructed (lazy)", "ThisAddIn");
+            }
+        }
         private PdfRenderer _pdfRenderer;
         public PdfRenderer PdfRenderer => _pdfRenderer ?? (_pdfRenderer = new PdfRenderer());
         private ExportPathResolver _exportPathResolver;
@@ -50,13 +92,21 @@ namespace OutlookAI
                 ev.SetObserved();
             };
 
-            try { OutlookAI.Services.Updates.UpdateStartupReconciler.Reconcile(new OutlookAI.Services.Updates.UpdateHistoryLog()); }
-            catch { /* never block startup */ }
+            // Reconcile the updater sentinel off the UI thread: it does file
+            // IO (and first-touch JIT of the Updates types), and Startup must
+            // return immediately so Office can build the ribbon. Best-effort.
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try { OutlookAI.Services.Updates.UpdateStartupReconciler.Reconcile(new OutlookAI.Services.Updates.UpdateHistoryLog()); }
+                catch { /* never block startup */ }
+            });
 
             try
             {
-                ChatService = new CodexChatService();
-                VoiceService = new RealtimeVoiceService();
+                // NOTE: ChatService / VoiceService / AdvancedSearch services
+                // are intentionally NOT constructed here (see the Lazy fields
+                // above). Only the cheap marshaller + id resolver are built
+                // now; everything heavy defers to first use.
 
                 // SynchronizationContext captured on the Outlook UI thread.
                 // Forms apps install a WindowsFormsSynchronizationContext per
@@ -87,16 +137,7 @@ namespace OutlookAI
                 }
                 OutlookMarshaller = new OutlookThreadMarshaller(syncCtx);
                 IdResolver = new IdResolver();
-                TraceLog.Write("Services initialized OK; marshaller _uiThreadId=" + OutlookMarshaller.UiThreadId, "ThisAddIn");
-
-                // Phase 3b: shared AdvancedSearch host + runner. One host
-                // owns the AdvancedSearchComplete subscription for the whole
-                // process; one runner serialises in-flight searches.
-                FolderClassifier = new OutlookAI.Services.Tools.FolderClassifier();
-                _advancedSearchHost = new OutlookAI.Services.Tools.LiveAdvancedSearchHost(
-                    this.Application, OutlookMarshaller, IdResolver);
-                AdvancedSearchRunner = new OutlookAI.Services.Tools.OutlookAdvancedSearchRunner(_advancedSearchHost);
-                TraceLog.Write("AdvancedSearch services constructed", "ThisAddIn");
+                TraceLog.Write("Startup complete (services deferred to first use); marshaller _uiThreadId=" + OutlookMarshaller.UiThreadId, "ThisAddIn");
             }
             catch (Exception ex)
             {
@@ -112,15 +153,17 @@ namespace OutlookAI
                 // Runner before host: runner unsubscribes its handler from
                 // the host on Dispose; the host then drops its own COM
                 // subscription. Reverse order would leave a dangling handler.
-                try { AdvancedSearchRunner?.Dispose(); }
+                try { _advancedSearchRunner?.Dispose(); }
                 catch (Exception ex) { TraceLog.Write("Runner dispose: " + ex.Message, "ThisAddIn"); }
                 try { _advancedSearchHost?.Dispose(); }
                 catch (Exception ex) { TraceLog.Write("Host dispose: " + ex.Message, "ThisAddIn"); }
                 try { _pdfRenderer?.Dispose(); }
                 catch (Exception ex) { TraceLog.Write("PDF renderer dispose: " + ex.Message, "ThisAddIn"); }
 
-                VoiceService?.Dispose();
-                ChatService?.Dispose();
+                // Dispose only what was actually created (accessing the Lazy
+                // .Value here would construct the service just to tear it down).
+                try { if (_voiceService.IsValueCreated) _voiceService.Value.Dispose(); } catch { }
+                try { if (_chatService.IsValueCreated) _chatService.Value.Dispose(); } catch { }
             }
             catch (Exception ex)
             {

@@ -69,16 +69,17 @@ namespace OutlookAI.Tests
             Assert.Equal("MailForward", (string)btn.Attribute("imageMso"));
         }
 
+        // Regression guard: a <contextMenus> section made the whole custom
+        // ribbon disappear in classic Outlook (one invalid construct drops
+        // the document; no CustomUIValidationCache entry was written). The
+        // mail context-menu entry stays out until validated on-machine.
+        // The ribbon buttons above cover the reference feature meanwhile.
         [Fact]
-        public void MailContextMenu_HasReferenceEntry()
+        public void NoContextMenus_AreServed()
         {
-            var ctx = Served("Microsoft.Outlook.Explorer")
-                .Descendants(Ui + "contextMenu").SingleOrDefault(c => (string)c.Attribute("idMso") == "ContextMenuMailItem");
-            Assert.NotNull(ctx);
-
-            var item = ctx.Elements(Ui + "button").SingleOrDefault(b => (string)b.Attribute("onAction") == "OnReferenceMailClick");
-            Assert.NotNull(item);
-            Assert.Equal("הפנה לצ'אט", (string)item.Attribute("label"));
+            var menus = Served("Microsoft.Outlook.Explorer")
+                .Descendants(Ui + "contextMenu").ToList();
+            Assert.Empty(menus);
         }
 
         [Fact]
