@@ -793,8 +793,11 @@
     /**
      * Results for the @-mention dropdown, pushed by the host after a
      * search_mails request: [{ id, subject, from, received_at }].
+     * seq echoes the request sequence; answers older than the latest
+     * request are dropped so fast typing can't resurrect stale rows.
      */
-    setMentionResults: function(results) {
+    setMentionResults: function(results, seq) {
+      if (seq != null && seq < mentionSeq) return;
       renderMentionResults(results || []);
     },
 
@@ -824,6 +827,7 @@
   var mentionResults = [];
   var mentionTimer = null;
   var mentionQuery = '';
+  var mentionSeq = 0;      // monotonically increasing request sequence
 
   function mentionState() {
     if (!$input || document.activeElement !== $input) return null;
@@ -847,8 +851,24 @@
       // Re-check: the user may have moved on while we waited.
       var st = mentionState();
       if (!st || st.query !== mentionQuery) return;
-      postToHost({ type: 'search_mails', payload: { query: mentionQuery } });
+      mentionSeq++;
+      showMentionSearching();
+      postToHost({ type: 'search_mails', payload: { query: mentionQuery, seq: mentionSeq } });
     }, 250);
+  }
+
+  // While a background search runs, keep whatever rows are already showing
+  // (or a "searching" hint if the box is empty) instead of blanking — the
+  // host search is off the UI thread now, so this is purely cosmetic.
+  function showMentionSearching() {
+    if (mentionResults.length) return; // keep stale rows visible meanwhile
+    var box = ensureMentionBox();
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var hint = document.createElement('div');
+    hint.className = 'mention-empty';
+    hint.textContent = 'מחפש…';
+    box.appendChild(hint);
+    box.hidden = false;
   }
 
   function ensureMentionBox() {
@@ -870,6 +890,7 @@
     if (mentionBox) mentionBox.hidden = true;
     mentionResults = [];
     mentionStart = -1;
+    mentionSeq++; // invalidate any in-flight search response
   }
 
   function renderMentionResults(results) {

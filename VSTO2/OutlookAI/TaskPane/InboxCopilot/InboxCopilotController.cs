@@ -292,43 +292,61 @@ namespace OutlookAI.TaskPane.InboxCopilot
             TraceLog.Write("OnWebViewReady completed", "InboxCopilot");
         }
 
-        // @-mention autocomplete backend: search recent mails and hand the
-        // top hits to the WebUI dropdown. Runs on the caller thread (the
-        // bridge message arrives on the UI thread; SearchMessages marshals
-        // COM access onto the Outlook UI thread itself).
+        // @-mention autocomplete backend: search mails and hand the top hits
+        // to the WebUI dropdown.
+        //
+        // MUST stay off the bridge/UI thread: HandleHostMessageAsync runs on
+        // the UI thread, and SearchMessages with scope=auto enumerates every
+        // folder in every store (seconds of UI-thread COM work). Doing that
+        // inline froze typing for seconds per keystroke. So: background
+        // thread + current_folder scope (one folder, AdvancedSearch primary
+        // path, milliseconds) + a generation counter so superseded results
+        // are dropped instead of flashing stale rows into the dropdown.
+        private int _mentionSearchGeneration;
+        // @-mention autocomplete backend (same as InboxCopilotController).
         private void HandleSearchMails(JObject payload)
         {
             var query = (string)payload?["query"] ?? "";
-            var results = new JArray();
-            try
+            var seq = (int?)payload?["seq"] ?? 0;
+            var generation = System.Threading.Interlocked.Increment(ref _mentionSearchGeneration);
+            _ = Task.Run(() =>
             {
-                var args = new SearchMessagesArgs
+                var results = new JArray();
+                try
                 {
-                    Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
-                    Scope = "auto",
-                    SortOrder = "newest",
-                    MaxResults = 8
-                };
-                var search = _surface?.SearchMessages(args, CancellationToken.None);
-                if (search?.Messages != null)
-                {
-                    foreach (var m in search.Messages)
+                    using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
                     {
-                        if (m == null || string.IsNullOrEmpty(m.Id)) continue;
-                        results.Add(new JObject(
-                            new JProperty("id", m.Id),
-                            new JProperty("subject", m.Subject ?? ""),
-                            new JProperty("from", m.From ?? ""),
-                            new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                        var args = new SearchMessagesArgs
+                        {
+                            Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
+                            Scope = "current_folder",
+                            SortOrder = "newest",
+                            MaxResults = 8
+                        };
+                        var search = _surface?.SearchMessages(args, cts.Token);
+                        if (search?.Messages != null)
+                        {
+                            foreach (var m in search.Messages)
+                            {
+                                if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                                results.Add(new JObject(
+                                    new JProperty("id", m.Id),
+                                    new JProperty("subject", m.Subject ?? ""),
+                                    new JProperty("from", m.From ?? ""),
+                                    new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                            }
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                TraceLog.Write("HandleSearchMails error: " + ex.Message, "InboxCopilot");
-            }
-            _ = RunScript("outlookai.setMentionResults(" +
-                results.ToString(Newtonsoft.Json.Formatting.None) + ");");
+                catch (Exception ex)
+                {
+                    TraceLog.Write("HandleSearchMails error: " + ex.Message, "InboxCopilot");
+                }
+                if (_isDisposed) return;
+                if (System.Threading.Volatile.Read(ref _mentionSearchGeneration) != generation) return;
+                _ = RunScript("outlookai.setMentionResults(" +
+                    results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
+            });
         }
 
         private void PushReasoningOptions()

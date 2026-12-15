@@ -265,40 +265,53 @@ namespace OutlookAI.TaskPane.Chat
             }
         }
 
-        // @-mention autocomplete backend (same as InboxCopilotController).
+        // @-mention autocomplete backend (same as InboxCopilotController):
+        // background thread + current_folder scope + generation guard, so a
+        // slow search can never freeze typing on the UI thread.
+        private int _mentionSearchGeneration;
         private void HandleSearchMails(JObject payload)
         {
             var query = (string)payload?["query"] ?? "";
-            var results = new JArray();
-            try
+            var seq = (int?)payload?["seq"] ?? 0;
+            var generation = System.Threading.Interlocked.Increment(ref _mentionSearchGeneration);
+            _ = Task.Run(() =>
             {
-                var args = new SearchMessagesArgs
+                var results = new JArray();
+                try
                 {
-                    Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
-                    Scope = "auto",
-                    SortOrder = "newest",
-                    MaxResults = 8
-                };
-                var search = _surface?.SearchMessages(args, CancellationToken.None);
-                if (search?.Messages != null)
-                {
-                    foreach (var m in search.Messages)
+                    using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
                     {
-                        if (m == null || string.IsNullOrEmpty(m.Id)) continue;
-                        results.Add(new JObject(
-                            new JProperty("id", m.Id),
-                            new JProperty("subject", m.Subject ?? ""),
-                            new JProperty("from", m.From ?? ""),
-                            new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                        var args = new SearchMessagesArgs
+                        {
+                            Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
+                            Scope = "current_folder",
+                            SortOrder = "newest",
+                            MaxResults = 8
+                        };
+                        var search = _surface?.SearchMessages(args, cts.Token);
+                        if (search?.Messages != null)
+                        {
+                            foreach (var m in search.Messages)
+                            {
+                                if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                                results.Add(new JObject(
+                                    new JProperty("id", m.Id),
+                                    new JProperty("subject", m.Subject ?? ""),
+                                    new JProperty("from", m.From ?? ""),
+                                    new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                            }
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                TraceLog.Write("HandleSearchMails error: " + ex.Message, "ChatController");
-            }
-            _ = RunScript("outlookai.setMentionResults(" +
-                results.ToString(Newtonsoft.Json.Formatting.None) + ");");
+                catch (Exception ex)
+                {
+                    TraceLog.Write("HandleSearchMails error: " + ex.Message, "ChatController");
+                }
+                if (_isDisposed) return;
+                if (System.Threading.Volatile.Read(ref _mentionSearchGeneration) != generation) return;
+                _ = RunScript("outlookai.setMentionResults(" +
+                    results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
+            });
         }
 
         private string BuildReferencesSection()
