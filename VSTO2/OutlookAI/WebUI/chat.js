@@ -801,6 +801,18 @@
       renderMentionResults(results || []);
     },
 
+    // Full preloaded first-20 list pushed by the host on ready/folder
+    // switch. Typing @ renders from this locally and instantly — no
+    // per-keystroke host round trip. If @ is already open, re-render.
+    setMentionCache: function(results) {
+      mentionCache = results || [];
+      mentionCacheReady = true;
+      if (mentionBox && !mentionBox.hidden) {
+        var st = mentionState();
+        if (st) renderMentionResults(filterMentionCache(st.query));
+      }
+    },
+
     // Reasoning effort is always read from Settings (no per-turn dropdown).
     setReasoningOptions: function() {},
 
@@ -828,6 +840,9 @@
   var mentionTimer = null;
   var mentionQuery = '';
   var mentionSeq = 0;      // monotonically increasing request sequence
+  var mentionCache = [];           // preloaded first-20 mails (host-pushed)
+  var mentionCacheReady = false;   // true once the host pushed the cache
+  var mentionCacheRequested = false;
 
   function mentionState() {
     if (!$input || document.activeElement !== $input) return null;
@@ -843,18 +858,36 @@
     return { start: at, query: query };
   }
 
+  function filterMentionCache(query) {
+    var q = (query || '').toLowerCase();
+    var out = [];
+    for (var i = 0; i < mentionCache.length && out.length < 20; i++) {
+      var r = mentionCache[i];
+      if (!q
+          || (r.subject || '').toLowerCase().indexOf(q) >= 0
+          || (r.from || '').toLowerCase().indexOf(q) >= 0) {
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  // Instant: render straight from the preloaded cache. Only when the
+  // cache has not arrived yet do we ask the host to preload (empty
+  // query) and show the searching hint meanwhile.
   function requestMentionSearch(query) {
-    if (mentionTimer) { clearTimeout(mentionTimer); mentionTimer = null; }
-    if (query === mentionQuery && mentionBox) return; // unchanged; already shown
+    if (mentionCacheReady) {
+      mentionQuery = query;
+      renderMentionResults(filterMentionCache(query));
+      return;
+    }
+    if (query === mentionQuery && mentionBox && !mentionBox.hidden) return;
     mentionQuery = query;
-    mentionTimer = setTimeout(function() {
-      // Re-check: the user may have moved on while we waited.
-      var st = mentionState();
-      if (!st || st.query !== mentionQuery) return;
-      mentionSeq++;
-      showMentionSearching();
-      postToHost({ type: 'search_mails', payload: { query: mentionQuery, seq: mentionSeq } });
-    }, 250);
+    if (!mentionCacheRequested) {
+      mentionCacheRequested = true;
+      postToHost({ type: 'search_mails', payload: { query: '', seq: 0 } });
+    }
+    showMentionSearching();
   }
 
   // While a background search runs, keep whatever rows are already showing
@@ -890,6 +923,7 @@
     if (mentionBox) mentionBox.hidden = true;
     mentionResults = [];
     mentionStart = -1;
+    mentionCacheRequested = false;
     mentionSeq++; // invalidate any in-flight search response
   }
 

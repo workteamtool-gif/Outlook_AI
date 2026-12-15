@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,6 +65,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 _exportBridge = new ExportBridge(_surface, CreateExportPathPolicy(), RunScript);
             }
             Config.AiSettingsChanged += OnAiSettingsChanged;
+            MentionMailCache.Preloaded += OnMentionCachePreloaded;
         }
 
         /// <summary>One pinned mail reference shown as a chip above the composer.</summary>
@@ -207,6 +209,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             if (_isDisposed || !_isReady) return;
             PushContextStripAndChips();
+            PreloadMentionMails();
         }
 
         private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -289,6 +292,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
             PushReasoningOptions();
             PushContextStripAndChips();
             PushReferences();
+            PreloadMentionMails();
             TraceLog.Write("OnWebViewReady completed", "InboxCopilot");
         }
 
@@ -302,51 +306,50 @@ namespace OutlookAI.TaskPane.InboxCopilot
         // thread + current_folder scope (one folder, AdvancedSearch primary
         // path, milliseconds) + a generation counter so superseded results
         // are dropped instead of flashing stale rows into the dropdown.
-        private int _mentionSearchGeneration;
-        // @-mention autocomplete backend (same as InboxCopilotController).
+        // @-mention autocomplete: answered instantly from the preloaded
+        // first-20 cache (MentionMailCache) - no live search per keystroke.
+        // The cache is (re)loaded in the background on ready / folder
+        // switch, so typing @ never waits on COM/AdvancedSearch work.
         private void HandleSearchMails(JObject payload)
         {
             var query = (string)payload?["query"] ?? "";
             var seq = (int?)payload?["seq"] ?? 0;
-            var generation = System.Threading.Interlocked.Increment(ref _mentionSearchGeneration);
-            _ = Task.Run(() =>
+            if (_isDisposed) return;
+            var results = MentionMailCache.Filter(query);
+            _ = RunScript("outlookai.setMentionResults(" +
+                results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
+            if (MentionMailCache.Snapshot().Count == 0)
             {
-                var results = new JArray();
-                try
+                PreloadMentionMails(); // first @ before preload finished: warm it now
+            }
+        }
+
+        private void OnMentionCachePreloaded()
+        {
+            if (_isDisposed || !_isReady) return;
+            var arr = MentionMailCache.Filter(null);
+            _ = RunScript("outlookai.setMentionCache(" +
+                arr.ToString(Newtonsoft.Json.Formatting.None) + ");");
+        }
+
+        private void PreloadMentionMails()
+        {
+            var surface = _surface;
+            if (surface == null || _isDisposed) return;
+            MentionMailCache.PreloadAsync(() =>
+            {
+                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
                 {
-                    using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
+                    var search = surface.SearchMessages(new SearchMessagesArgs
                     {
-                        var args = new SearchMessagesArgs
-                        {
-                            Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
-                            Scope = "current_folder",
-                            SortOrder = "newest",
-                            MaxResults = 8
-                        };
-                        var search = _surface?.SearchMessages(args, cts.Token);
-                        if (search?.Messages != null)
-                        {
-                            foreach (var m in search.Messages)
-                            {
-                                if (m == null || string.IsNullOrEmpty(m.Id)) continue;
-                                results.Add(new JObject(
-                                    new JProperty("id", m.Id),
-                                    new JProperty("subject", m.Subject ?? ""),
-                                    new JProperty("from", m.From ?? ""),
-                                    new JProperty("received_at", m.ReceivedAt.ToString("o"))));
-                            }
-                        }
-                    }
+                        Query = null,
+                        Scope = "current_folder",
+                        SortOrder = "newest",
+                        MaxResults = MentionMailCache.MaxPreloaded,
+                    }, cts.Token);
+                    return search != null ? (IReadOnlyList<MessageSummary>)search.Messages : null;
                 }
-                catch (Exception ex)
-                {
-                    TraceLog.Write("HandleSearchMails error: " + ex.Message, "InboxCopilot");
-                }
-                if (_isDisposed) return;
-                if (System.Threading.Volatile.Read(ref _mentionSearchGeneration) != generation) return;
-                _ = RunScript("outlookai.setMentionResults(" +
-                    results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
-            });
+            }, "InboxCopilot");
         }
 
         private void PushReasoningOptions()
@@ -542,6 +545,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
             if (_isDisposed) return;
             _isDisposed = true;
             Config.AiSettingsChanged -= OnAiSettingsChanged;
+            MentionMailCache.Preloaded -= OnMentionCachePreloaded;
             try { _activeCts?.Cancel(); } catch { }
             try
             {
