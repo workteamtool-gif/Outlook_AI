@@ -57,6 +57,11 @@ namespace OutlookAI
             Globals.ThisAddIn.RunImagesToPdf(control.Context);
         }
 
+        public void OnReferenceMailClick(Office.IRibbonControl control)
+        {
+            Globals.ThisAddIn.ReferenceMail(control.Context);
+        }
+
         private static string GetResourceText(string resourceName)
         {
             Assembly asm = Assembly.GetExecutingAssembly();

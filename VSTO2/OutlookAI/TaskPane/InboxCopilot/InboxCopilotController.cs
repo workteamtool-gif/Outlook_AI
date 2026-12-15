@@ -39,6 +39,11 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private bool _turnInFlight;
         private int _nextMessageId;
         private Label _fallbackLabel;
+        // Pinned mail references ("הפנה לצ'אט" button, @-mention). Keyed by
+        // short message id; value = display label (subject / sender).
+        private readonly System.Collections.Generic.List<MailReference> _references =
+            new System.Collections.Generic.List<MailReference>();
+        private const int MaxReferences = 10;
 
         public InboxCopilotController(
             Control hostContainer,
@@ -59,6 +64,83 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 _exportBridge = new ExportBridge(_surface, CreateExportPathPolicy(), RunScript);
             }
             Config.AiSettingsChanged += OnAiSettingsChanged;
+        }
+
+        /// <summary>One pinned mail reference shown as a chip above the composer.</summary>
+        internal sealed class MailReference
+        {
+            public string Id;
+            public string Label;
+        }
+
+        /// <summary>
+        /// Pin a mail as chat context (ribbon "הפנה לצ'אט" button / context
+        /// menu, or an @-mention in the composer). Safe to call before the
+        /// WebView is ready — the reference is pushed on ready.
+        /// </summary>
+        public void PinReference(string shortId, string subject, string sender)
+        {
+            if (string.IsNullOrEmpty(shortId)) return;
+            var label = string.IsNullOrEmpty(subject) ? (sender ?? shortId)
+                : string.IsNullOrEmpty(sender) ? subject
+                : subject + " — " + sender;
+            for (int i = 0; i < _references.Count; i++)
+            {
+                if (_references[i].Id == shortId) return;
+            }
+            if (_references.Count >= MaxReferences)
+            {
+                _references.RemoveAt(0);
+            }
+            _references.Add(new MailReference { Id = shortId, Label = label });
+            PushReferences();
+        }
+
+        /// <summary>Remove a pinned reference by short id (chip × button).</summary>
+        public void UnpinReference(string shortId)
+        {
+            _references.RemoveAll(r => r.Id == shortId);
+            PushReferences();
+        }
+
+        private void PushReferences()
+        {
+            if (!_isReady || _isDisposed) return;
+            try
+            {
+                var arr = new JArray();
+                foreach (var r in _references)
+                {
+                    arr.Add(new JObject(
+                        new JProperty("id", r.Id ?? ""),
+                        new JProperty("label", r.Label ?? "")));
+                }
+                _ = RunScript("outlookai.setReferences(" +
+                    arr.ToString(Newtonsoft.Json.Formatting.None) + ");");
+            }
+            catch (Exception ex)
+            {
+                TraceLog.Write("PushReferences error: " + ex.Message, "InboxCopilot");
+            }
+        }
+
+        /// <summary>
+        /// System-instructions section listing pinned references. The model
+        /// fetches full bodies on demand via outlook_read_message, so we only
+        /// send ids + labels here (no token cost when unused).
+        /// </summary>
+        private string BuildReferencesSection()
+        {
+            if (_references.Count == 0) return "";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine();
+            sb.AppendLine("Referenced message(s) pinned by the user (she can see them as chips in the chat):");
+            foreach (var r in _references)
+            {
+                sb.Append("- [").Append(r.Id).Append("] ").AppendLine(r.Label ?? "");
+            }
+            sb.AppendLine("Call outlook_read_message with the id in brackets to load a referenced message's full body when the user asks about it.");
+            return sb.ToString();
         }
 
         // Settings switched model or refreshed the catalog: offer what the model
@@ -176,6 +258,18 @@ namespace OutlookAI.TaskPane.InboxCopilot
                         var clip = _store.ExportForClipboard();
                         try { Clipboard.SetText(clip ?? ""); } catch { }
                         break;
+                    case "search_mails":
+                        HandleSearchMails(payload);
+                        break;
+                    case "add_reference":
+                        PinReference(
+                            (string)payload?["id"] ?? "",
+                            (string)payload?["subject"] ?? "",
+                            (string)payload?["from"] ?? "");
+                        break;
+                    case "remove_reference":
+                        UnpinReference((string)payload?["id"] ?? "");
+                        break;
                 }
             }
             catch (Exception ex)
@@ -194,7 +288,47 @@ namespace OutlookAI.TaskPane.InboxCopilot
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushContextStripAndChips();
+            PushReferences();
             TraceLog.Write("OnWebViewReady completed", "InboxCopilot");
+        }
+
+        // @-mention autocomplete backend: search recent mails and hand the
+        // top hits to the WebUI dropdown. Runs on the caller thread (the
+        // bridge message arrives on the UI thread; SearchMessages marshals
+        // COM access onto the Outlook UI thread itself).
+        private void HandleSearchMails(JObject payload)
+        {
+            var query = (string)payload?["query"] ?? "";
+            var results = new JArray();
+            try
+            {
+                var args = new SearchMessagesArgs
+                {
+                    Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
+                    Scope = "auto",
+                    SortOrder = "newest",
+                    MaxResults = 8
+                };
+                var search = _surface?.SearchMessages(args, CancellationToken.None);
+                if (search?.Messages != null)
+                {
+                    foreach (var m in search.Messages)
+                    {
+                        if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                        results.Add(new JObject(
+                            new JProperty("id", m.Id),
+                            new JProperty("subject", m.Subject ?? ""),
+                            new JProperty("from", m.From ?? ""),
+                            new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                TraceLog.Write("HandleSearchMails error: " + ex.Message, "InboxCopilot");
+            }
+            _ = RunScript("outlookai.setMentionResults(" +
+                results.ToString(Newtonsoft.Json.Formatting.None) + ");");
         }
 
         private void PushReasoningOptions()
@@ -345,7 +479,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                     }
                 }
                 catch { }
-                return InboxCopilotPromptBuilder.Build(folderName, unreadCount, totalCount, sel);
+                return InboxCopilotPromptBuilder.Build(folderName, unreadCount, totalCount, sel)
+                    + BuildReferencesSection();
             }
             catch (Exception ex)
             {

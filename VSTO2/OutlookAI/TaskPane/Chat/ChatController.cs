@@ -12,6 +12,7 @@ using OutlookAI.Services;
 using OutlookAI.Services.Export;
 using OutlookAI.Services.Chat;
 using OutlookAI.Services.Tools;
+using OutlookAI.TaskPane.InboxCopilot;
 
 namespace OutlookAI.TaskPane.Chat
 {
@@ -38,6 +39,11 @@ namespace OutlookAI.TaskPane.Chat
         private bool _turnInFlight;
         private int _nextMessageId;
         private Label _fallbackLabel;
+        // Pinned mail references (compose @-mention). Keyed by short message
+        // id; mirrors InboxCopilotController's reference list.
+        private readonly System.Collections.Generic.List<InboxCopilotController.MailReference>
+            _references = new System.Collections.Generic.List<InboxCopilotController.MailReference>();
+        private const int MaxReferences = 10;
 
         public ChatController(
             Control hostContainer,
@@ -178,6 +184,18 @@ namespace OutlookAI.TaskPane.Chat
                         var clip = _store.ExportForClipboard();
                         try { Clipboard.SetText(clip ?? ""); } catch { /* clipboard occasionally throws on Outlook */ }
                         break;
+                    case "search_mails":
+                        HandleSearchMails(payload);
+                        break;
+                    case "add_reference":
+                        PinReference(
+                            (string)payload?["id"] ?? "",
+                            (string)payload?["subject"] ?? "",
+                            (string)payload?["from"] ?? "");
+                        break;
+                    case "remove_reference":
+                        UnpinReference((string)payload?["id"] ?? "");
+                        break;
                 }
             }
             catch (Exception ex)
@@ -196,7 +214,105 @@ namespace OutlookAI.TaskPane.Chat
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushContextStripFromSurface();
+            PushReferences();
             TraceLog.Write("OnWebViewReady completed", "ChatController");
+        }
+
+        /// <summary>Pin a mail as chat context (@-mention in the composer).</summary>
+        public void PinReference(string shortId, string subject, string sender)
+        {
+            if (string.IsNullOrEmpty(shortId)) return;
+            var label = string.IsNullOrEmpty(subject) ? (sender ?? shortId)
+                : string.IsNullOrEmpty(sender) ? subject
+                : subject + " — " + sender;
+            for (int i = 0; i < _references.Count; i++)
+            {
+                if (_references[i].Id == shortId) return;
+            }
+            if (_references.Count >= MaxReferences)
+            {
+                _references.RemoveAt(0);
+            }
+            _references.Add(new InboxCopilotController.MailReference { Id = shortId, Label = label });
+            PushReferences();
+        }
+
+        /// <summary>Remove a pinned reference by short id (chip × button).</summary>
+        public void UnpinReference(string shortId)
+        {
+            _references.RemoveAll(r => r.Id == shortId);
+            PushReferences();
+        }
+
+        private void PushReferences()
+        {
+            if (!_isReady || _isDisposed) return;
+            try
+            {
+                var arr = new JArray();
+                foreach (var r in _references)
+                {
+                    arr.Add(new JObject(
+                        new JProperty("id", r.Id ?? ""),
+                        new JProperty("label", r.Label ?? "")));
+                }
+                _ = RunScript("outlookai.setReferences(" +
+                    arr.ToString(Newtonsoft.Json.Formatting.None) + ");");
+            }
+            catch (Exception ex)
+            {
+                TraceLog.Write("PushReferences error: " + ex.Message, "ChatController");
+            }
+        }
+
+        // @-mention autocomplete backend (same as InboxCopilotController).
+        private void HandleSearchMails(JObject payload)
+        {
+            var query = (string)payload?["query"] ?? "";
+            var results = new JArray();
+            try
+            {
+                var args = new SearchMessagesArgs
+                {
+                    Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim(),
+                    Scope = "auto",
+                    SortOrder = "newest",
+                    MaxResults = 8
+                };
+                var search = _surface?.SearchMessages(args, CancellationToken.None);
+                if (search?.Messages != null)
+                {
+                    foreach (var m in search.Messages)
+                    {
+                        if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                        results.Add(new JObject(
+                            new JProperty("id", m.Id),
+                            new JProperty("subject", m.Subject ?? ""),
+                            new JProperty("from", m.From ?? ""),
+                            new JProperty("received_at", m.ReceivedAt.ToString("o"))));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                TraceLog.Write("HandleSearchMails error: " + ex.Message, "ChatController");
+            }
+            _ = RunScript("outlookai.setMentionResults(" +
+                results.ToString(Newtonsoft.Json.Formatting.None) + ");");
+        }
+
+        private string BuildReferencesSection()
+        {
+            if (_references.Count == 0) return "";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine();
+            sb.AppendLine("Referenced message(s) pinned by the user (she can see them as chips in the chat):");
+            foreach (var r in _references)
+            {
+                sb.Append("- [").Append(r.Id).Append("] ").AppendLine(r.Label ?? "");
+            }
+            sb.AppendLine("Call outlook_read_message with the id in brackets to load a referenced message's full body when the user asks about it.");
+            return sb.ToString();
         }
 
         /// <summary>
@@ -352,14 +468,14 @@ namespace OutlookAI.TaskPane.Chat
                         sb.AppendLine(state.BodyPlaintext);
                     }
                     sb.AppendLine("---");
-                    return sb.ToString();
+                    return sb.ToString() + BuildReferencesSection();
                 }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("BuildSystemInstructions compose-state error: " + ex);
             }
-            return prompt;
+            return prompt + BuildReferencesSection();
         }
 
         private async Task RunScript(string script)

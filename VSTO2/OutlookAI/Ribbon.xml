@@ -53,6 +53,12 @@
 								onAction="OnImagesToPdfClick"
 								supertip="יישור, חיתוך וניקוי תמונות מהמייל הנבחר, תצוגה מקדימה ושמירה כקובץ PDF אחד." />
 					</menu>
+					<button id="btnReferenceMailExplorer"
+							label="הפנה לצ'אט"
+							size="large"
+							onAction="OnReferenceMailClick"
+							supertip="שולח את ההודעה הנבחרת לצ'אט של OutlookAI כהקשר למודל."
+							imageMso="MailForward" />
 				</group>
 			</tab>
 			<!-- Opened email (read inspector): Quick Tools and Settings. -->
@@ -75,8 +81,24 @@
 							onAction="OnSettingsClick"
 							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
+					<button id="btnReferenceMailRead"
+							label="הפנה לצ'אט"
+							size="large"
+							onAction="OnReferenceMailClick"
+							supertip="שולח הודעה זו לצ'אט של OutlookAI כהקשר למודל."
+							imageMso="MailForward" />
 				</group>
 			</tab>
 		</tabs>
+		<!-- Context menu on a mail item (Explorer list or opened mail). -->
+		<contextMenus>
+			<contextMenu idMso="ContextMenuMailItem">
+				<button id="ctxReferenceMail"
+						label="הפנה לצ'אט"
+						onAction="OnReferenceMailClick"
+						imageMso="MailForward"
+						supertip="שולח הודעה זו לצ'אט של OutlookAI כהקשר למודל." />
+			</contextMenu>
+		</contextMenus>
 	</ribbon>
 </customUI>

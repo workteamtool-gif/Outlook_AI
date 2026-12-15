@@ -107,5 +107,12 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             try { _controller?.Dispose(); } catch { }
         }
+
+        /// <summary>
+        /// The pane's chat controller, if created. Used by
+        /// <see cref="ThisAddIn.ReferenceMail"/> to pin a referenced mail
+        /// into the chat when the ribbon button is clicked.
+        /// </summary>
+        public InboxCopilotController GetController() => _controller;
     }
 }

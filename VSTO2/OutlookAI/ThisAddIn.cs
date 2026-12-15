@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.Office.Tools;
 using Outlook = Microsoft.Office.Interop.Outlook;
 using OutlookAI.Diagnostics;
@@ -282,6 +284,122 @@ namespace OutlookAI
         {
             using (TraceLog.Scope("RunImagesToPdf", "ThisAddIn"))
                 OutlookAI.QuickTools.ImagesToPdfCommand.Run(context);
+        }
+
+        /// <summary>
+        /// "הפנה לצ'אט" button on the Explorer/Read ribbon and context menu.
+        /// Resolves the currently selected mail(s), opens the Inbox Copilot pane,
+        /// and pins the message(s) as references for the chat.
+        /// </summary>
+        public void ReferenceMail(object context)
+        {
+            using (TraceLog.Scope("ReferenceMail", "ThisAddIn"))
+                try
+                {
+                    var mails = new System.Collections.Generic.List<Outlook.MailItem>();
+                    var explorer = context as Outlook.Explorer;
+                    if (explorer == null)
+                    {
+                        explorer = SafeActiveExplorer();
+                    }
+                    if (explorer != null)
+                    {
+                        Outlook.Selection selection = null;
+                        try { selection = explorer.Selection; } catch (COMException) { }
+                        if (selection != null)
+                        {
+                            // Outlook Selection is 1-based.
+                            for (int i = 1; i <= selection.Count; i++)
+                            {
+                                object selItem = null;
+                                try { selItem = selection[i]; } catch (COMException) { continue; }
+                                if (selItem is Outlook.MailItem m) mails.Add(m);
+                            }
+                        }
+                    }
+                    if (mails.Count == 0)
+                    {
+                        var inspector = context as Outlook.Inspector;
+                        if (inspector != null)
+                        {
+                            object item = null;
+                            try { item = inspector.CurrentItem; } catch (COMException) { }
+                            if (item is Outlook.MailItem opened) mails.Add(opened);
+                        }
+                    }
+                    if (mails.Count == 0)
+                    {
+                        MessageBox.Show("Select one or more emails first.", "OutlookAI",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    if (explorer == null)
+                    {
+                        explorer = SafeActiveExplorer();
+                    }
+                    if (explorer == null)
+                    {
+                        MessageBox.Show("Open Outlook to your Inbox first, then reference the mail.",
+                            "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
+                    var pane = FindOrCreateCopilotPane(explorer);
+                    if (pane == null) return;
+                    var controller = pane.GetController();
+                    int pinned = 0;
+                    foreach (var mail in mails)
+                    {
+                        var shortId = "";
+                        try { shortId = IdResolver?.Shorten(mail.EntryID ?? "") ?? ""; }
+                        catch (Exception) { continue; }
+                        if (string.IsNullOrEmpty(shortId)) continue;
+                        controller?.PinReference(shortId, SafeText(() => mail.Subject), SafeText(() => mail.SenderName));
+                        pinned++;
+                    }
+                    TraceLog.Write("ReferenceMail pinned " + pinned + " message(s)", "ThisAddIn");
+                }
+                catch (Exception ex)
+                {
+                    TraceLog.Write("ReferenceMail error: " + ex, "ThisAddIn");
+                    MessageBox.Show("Error: " + ex.Message, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+        }
+
+        private Outlook.Explorer SafeActiveExplorer()
+        {
+            try { return this.Application.ActiveExplorer(); }
+            catch (Exception) { return null; }
+        }
+
+        private static string SafeText(Func<string> read)
+        {
+            try { return read() ?? ""; }
+            catch (COMException) { return ""; }
+        }
+
+        // Reuse the Explorer's Inbox Copilot pane (making it visible) or
+        // create a new one. Unlike ShowExplorerTaskPane this never toggles
+        // a visible pane off. The controller exists as soon as Bind returns,
+        // and PinReference queues until the WebView reports ready.
+        private InboxCopilotPane FindOrCreateCopilotPane(Outlook.Explorer explorer)
+        {
+            foreach (CustomTaskPane pane in this.CustomTaskPanes)
+            {
+                if (pane.Window == explorer && pane.Control is InboxCopilotPane copilotPane)
+                {
+                    pane.Visible = true;
+                    return copilotPane;
+                }
+            }
+            TraceLog.Write("Creating new InboxCopilotPane for Explorer (reference)", "ThisAddIn");
+            var paneControl = new InboxCopilotPane();
+            paneControl.Bind(explorer);
+            var ctp = this.CustomTaskPanes.Add(paneControl, "עוזר AI", explorer);
+            ctp.Width = 340;
+            ctp.Visible = true;
+            TraceLog.Write("Explorer CustomTaskPane.Visible = true (with reference)", "ThisAddIn");
+            return paneControl;
         }
 
         private void ShowReportsExplorerTaskPane(Outlook.Explorer explorer)

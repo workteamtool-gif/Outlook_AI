@@ -20,6 +20,9 @@
          (so the compose pane, which never calls setQuickActions, looks
          unchanged from Phase 2). -->
     <div id="quickActions" class="quick-actions"></div>
+    <!-- Pinned mail references. Populated by C# via outlookai.setReferences();
+         collapses to zero height when empty. -->
+    <div id="references" class="references"></div>
     <div id="composer" class="composer">
       <textarea id="composerInput"
                 class="composer-input"

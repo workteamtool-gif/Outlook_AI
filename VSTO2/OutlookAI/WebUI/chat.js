@@ -37,6 +37,7 @@
   var $ctxRecipients = document.getElementById('ctxRecipients');
   var $ctxThread = document.getElementById('ctxThread');
   var $quickActions = document.getElementById('quickActions');
+  var $references = document.getElementById('references');
 
   // -- Bridge to host ----------------------------------------------
   function postToHost(obj) {
@@ -759,6 +760,44 @@
       });
     },
 
+    /**
+     * Render pinned mail references as chips above the composer. Each chip
+     * is { id, label }; clicking × posts remove_reference. The host keeps
+     * the canonical list and re-pushes on every change.
+     */
+    setReferences: function(refs) {
+      if (!$references) return;
+      while ($references.firstChild) $references.removeChild($references.firstChild);
+      (refs || []).forEach(function(ref) {
+        var chip = document.createElement('span');
+        chip.className = 'ref-chip';
+        chip.title = ref.label || ref.id;
+        var text = document.createElement('span');
+        text.className = 'ref-chip-label';
+        text.textContent = '📎 ' + (ref.label || ref.id);
+        var x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'ref-chip-x';
+        x.textContent = '×';
+        x.title = 'הסר הפניה';
+        x.setAttribute('aria-label', 'הסר הפניה');
+        x.addEventListener('click', function() {
+          postToHost({ type: 'remove_reference', payload: { id: ref.id } });
+        });
+        chip.appendChild(text);
+        chip.appendChild(x);
+        $references.appendChild(chip);
+      });
+    },
+
+    /**
+     * Results for the @-mention dropdown, pushed by the host after a
+     * search_mails request: [{ id, subject, from, received_at }].
+     */
+    setMentionResults: function(results) {
+      renderMentionResults(results || []);
+    },
+
     // Reasoning effort is always read from Settings (no per-turn dropdown).
     setReasoningOptions: function() {},
 
@@ -774,6 +813,171 @@
       window.outlookai[apiName] = api[apiName];
     }
   }
+
+  // -- @-mention autocomplete -------------------------------------
+  // Typing @ in the composer (followed by optional query text) opens a
+  // dropdown of recent mails from the host. Selecting one pins it as a
+  // reference (add_reference) and removes the @query text; the mail shows
+  // up as a chip above the composer instead of text in the input.
+  var mentionBox = null;
+  var mentionStart = -1;   // index of '@' in the textarea value
+  var mentionResults = [];
+  var mentionTimer = null;
+  var mentionQuery = '';
+
+  function mentionState() {
+    if (!$input || document.activeElement !== $input) return null;
+    var caret = $input.selectionStart;
+    if (caret == null) return null;
+    var before = $input.value.slice(0, caret);
+    var at = before.lastIndexOf('@');
+    if (at < 0) return null;
+    // '@' must start a token: preceded by start-of-text or whitespace.
+    if (at > 0 && !/\s/.test(before.charAt(at - 1))) return null;
+    var query = before.slice(at + 1);
+    if (/[\s\n]/.test(query)) return null;
+    return { start: at, query: query };
+  }
+
+  function requestMentionSearch(query) {
+    if (mentionTimer) { clearTimeout(mentionTimer); mentionTimer = null; }
+    if (query === mentionQuery && mentionBox) return; // unchanged; already shown
+    mentionQuery = query;
+    mentionTimer = setTimeout(function() {
+      // Re-check: the user may have moved on while we waited.
+      var st = mentionState();
+      if (!st || st.query !== mentionQuery) return;
+      postToHost({ type: 'search_mails', payload: { query: mentionQuery } });
+    }, 250);
+  }
+
+  function ensureMentionBox() {
+    if (mentionBox) return mentionBox;
+    mentionBox = document.createElement('div');
+    mentionBox.className = 'mention-box';
+    mentionBox.setAttribute('role', 'listbox');
+    mentionBox.hidden = true;
+    var composer = document.getElementById('composer');
+    if (composer && composer.parentNode) {
+      composer.parentNode.insertBefore(mentionBox, composer);
+    } else {
+      document.body.appendChild(mentionBox);
+    }
+    return mentionBox;
+  }
+
+  function hideMentionBox() {
+    if (mentionBox) mentionBox.hidden = true;
+    mentionResults = [];
+    mentionStart = -1;
+  }
+
+  function renderMentionResults(results) {
+    var st = mentionState();
+    if (!st) { hideMentionBox(); return; }
+    mentionStart = st.start;
+    mentionResults = results || [];
+    var box = ensureMentionBox();
+    while (box.firstChild) box.removeChild(box.firstChild);
+    if (!mentionResults.length) {
+      var empty = document.createElement('div');
+      empty.className = 'mention-empty';
+      empty.textContent = 'אין תוצאות';
+      box.appendChild(empty);
+    } else {
+      mentionResults.forEach(function(r, idx) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'mention-item';
+        item.setAttribute('role', 'option');
+        item.dataset.index = String(idx);
+        var subj = document.createElement('span');
+        subj.className = 'mention-subject';
+        subj.textContent = r.subject || '(ללא נושא)';
+        var from = document.createElement('span');
+        from.className = 'mention-from';
+        from.textContent = r.from || '';
+        item.appendChild(subj);
+        item.appendChild(from);
+        item.addEventListener('mousedown', function(e) {
+          // mousedown (not click) so we win against the textarea blur that
+          // would otherwise hide the box before the click lands.
+          e.preventDefault();
+          selectMention(idx);
+        });
+        box.appendChild(item);
+      });
+    }
+    box.hidden = false;
+  }
+
+  function selectMention(index) {
+    var r = mentionResults[index];
+    if (!r) return;
+    var st = mentionState();
+    if (st) {
+      var val = $input.value;
+      var caret = $input.selectionStart || val.length;
+      $input.value = val.slice(0, st.start) + val.slice(caret);
+      try { $input.setSelectionRange(st.start, st.start); } catch (e) { /* best-effort */ }
+    }
+    postToHost({
+      type: 'add_reference',
+      payload: { id: r.id, subject: r.subject || '', from: r.from || '' }
+    });
+    hideMentionBox();
+    mentionQuery = '';
+    try { $input.focus(); } catch (e) { /* best-effort */ }
+  }
+
+  $input.addEventListener('input', function() {
+    var st = mentionState();
+    if (!st) {
+      if (mentionBox && !mentionBox.hidden) hideMentionBox();
+      mentionQuery = '';
+      if (mentionTimer) { clearTimeout(mentionTimer); mentionTimer = null; }
+      return;
+    }
+    mentionStart = st.start;
+    requestMentionSearch(st.query);
+  });
+
+  $input.addEventListener('keydown', function(e) {
+    if (mentionBox && !mentionBox.hidden && mentionResults.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var items = mentionBox.querySelectorAll('.mention-item');
+        if (!items.length) return;
+        var active = mentionBox.querySelector('.mention-item.active');
+        var idx = active ? parseInt(active.dataset.index, 10) : -1;
+        idx = (e.key === 'ArrowDown') ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+        for (var i = 0; i < items.length; i++) {
+          items[i].classList.toggle('active', i === idx);
+        }
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        var act = mentionBox.querySelector('.mention-item.active');
+        if (act) {
+          e.preventDefault();
+          selectMention(parseInt(act.dataset.index, 10));
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        hideMentionBox();
+        return;
+      }
+    }
+  });
+
+  $input.addEventListener('blur', function() {
+    // Delay so a mousedown/click on an item can land first.
+    setTimeout(function() {
+      if (document.activeElement !== $input) hideMentionBox();
+    }, 150);
+  });
 
   // -- Composer event wiring --------------------------------------
   function sendInput() {

@@ -20,7 +20,7 @@ namespace OutlookAI.Tests
         private static XElement AiAssistantGroup(string tab) =>
             Served(RibbonIdFor(tab))
                 .Descendants(Ui + "tab").Single(t => (string)t.Attribute("idMso") == tab)
-                .Elements(Ui + "group").Single(g => (string)g.Attribute("label") == "AI Assistant");
+                .Elements(Ui + "group").Single(g => (string)g.Attribute("label") == "עוזר AI");
 
         // Settings (sign-in, model, updates) is on the ribbon wherever AI
         // Assistant is, not only behind the gear in the compose pane.
@@ -34,7 +34,7 @@ namespace OutlookAI.Tests
                 .SingleOrDefault(b => (string)b.Attribute("onAction") == "OnSettingsClick");
 
             Assert.NotNull(settings);
-            Assert.Equal("Settings", (string)settings.Attribute("label"));
+            Assert.Equal("הגדרות", (string)settings.Attribute("label"));
             Assert.False(string.IsNullOrEmpty((string)settings.Attribute("imageMso")));
         }
 
@@ -44,14 +44,41 @@ namespace OutlookAI.Tests
         public void QuickToolsMenu_HasCleanUpImagesToPdf(string tab)
         {
             var menu = AiAssistantGroup(tab).Elements(Ui + "menu")
-                .SingleOrDefault(m => (string)m.Attribute("label") == "Quick Tools");
+                .SingleOrDefault(m => (string)m.Attribute("label") == "כלים מהירים");
             Assert.NotNull(menu);
             Assert.Equal("ControlToolboxOutlook", (string)menu.Attribute("imageMso"));
 
             var item = menu.Elements(Ui + "button").SingleOrDefault(b => (string)b.Attribute("onAction") == "OnImagesToPdfClick");
             Assert.NotNull(item);
-            Assert.Equal("Clean up images → PDF", (string)item.Attribute("label"));
+            Assert.Equal("ניקוי תמונות → PDF", (string)item.Attribute("label"));
             Assert.Equal("PictureCrop", (string)item.Attribute("imageMso"));
+        }
+
+        // "הפנה לצ'אט" must sit on both the Explorer and opened-mail ribbons
+        // and in the mail context menu, wired to the reference handler.
+        [Theory]
+        [InlineData("TabMail")]
+        [InlineData("TabReadMessage")]
+        public void ReferenceButton_IsInTheAiAssistantGroup(string tab)
+        {
+            var btn = AiAssistantGroup(tab).Elements(Ui + "button")
+                .SingleOrDefault(b => (string)b.Attribute("onAction") == "OnReferenceMailClick");
+
+            Assert.NotNull(btn);
+            Assert.Equal("הפנה לצ'אט", (string)btn.Attribute("label"));
+            Assert.Equal("MailForward", (string)btn.Attribute("imageMso"));
+        }
+
+        [Fact]
+        public void MailContextMenu_HasReferenceEntry()
+        {
+            var ctx = Served("Microsoft.Outlook.Explorer")
+                .Descendants(Ui + "contextMenu").SingleOrDefault(c => (string)c.Attribute("idMso") == "ContextMenuMailItem");
+            Assert.NotNull(ctx);
+
+            var item = ctx.Elements(Ui + "button").SingleOrDefault(b => (string)b.Attribute("onAction") == "OnReferenceMailClick");
+            Assert.NotNull(item);
+            Assert.Equal("הפנה לצ'אט", (string)item.Attribute("label"));
         }
 
         [Fact]
