@@ -47,6 +47,22 @@ namespace OutlookAI.Tests.Services.Export
             Assert.DoesNotContain("pdfRenderer.RenderAsync(html, tempPath, ct).GetAwaiter().GetResult()", source);
         }
 
+        [Fact]
+        public void LiveSurface_ListRecent_UsesSingleTableRead_NoAdvancedSearch()
+        {
+            var source = File.ReadAllText(FindSourceFile("OutlookAI", "Services", "Tools", "LiveOutlookSurface.cs"));
+            var start = source.IndexOf("ListRecentInCurrentFolderOnUi", StringComparison.Ordinal);
+            Assert.True(start >= 0, "ListRecentInCurrentFolderOnUi should exist.");
+            var end = source.IndexOf("public MessageDetail ReadMessage", start, StringComparison.Ordinal);
+            var method = source.Substring(start, end - start);
+
+            Assert.Contains("folder.GetTable(", method);
+            Assert.Contains("table.Sort(\"ReceivedTime\", Outlook.OlSortOrder.olDescending)", method);
+            Assert.DoesNotContain("_runner.RunAsync", method);
+            Assert.DoesNotContain("AdvancedSearch", method);
+            Assert.DoesNotContain("ResolveSearchFolders", method);
+        }
+
         private static string FindSourceFile(params string[] relativeParts)
         {
             var current = new DirectoryInfo(Directory.GetCurrentDirectory());

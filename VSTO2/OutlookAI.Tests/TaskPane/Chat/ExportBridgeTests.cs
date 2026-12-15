@@ -214,6 +214,15 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.DoesNotContain("Task.Run", method);
             Assert.Contains("PreloadMentionMails();", source);
             Assert.Contains("MentionMailCache.MaxPreloaded", source);
+            // Preload must use the lightweight Table read, never the
+            // AdvancedSearch-backed SearchMessages (which parked the
+            // Outlook UI thread: "Outlook not responding" on ready).
+            var preloadStart = source.IndexOf("private void PreloadMentionMails", StringComparison.Ordinal);
+            Assert.True(preloadStart >= 0, fileName + " should have PreloadMentionMails.");
+            var preloadEnd = source.IndexOf("\n        }\n", preloadStart, StringComparison.Ordinal);
+            var preload = source.Substring(preloadStart, preloadEnd - preloadStart);
+            Assert.Contains("ListRecentInCurrentFolder(MentionMailCache.MaxPreloaded)", preload);
+            Assert.DoesNotContain("surface.SearchMessages", preload);
         }
 
         private static FileSavedResult SavedResult()

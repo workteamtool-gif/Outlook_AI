@@ -611,6 +611,7 @@ namespace OutlookAI.TaskPane
             public CreatedDraft CreateDraft(CreateDraftArgs args) => null;
             public CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems)
                 => new CurrentSelectionResult { Folder = "", FolderId = "", Count = 0, Messages = new MessageDetail[0] };
+            public IReadOnlyList<MessageSummary> ListRecentInCurrentFolder(int maxItems) => new MessageSummary[0];
             public void MarkAsRead(string messageId, bool read) { }
             public void FlagMessage(string messageId, string flag) { }
             public void SetCategory(string messageId, string category) { }

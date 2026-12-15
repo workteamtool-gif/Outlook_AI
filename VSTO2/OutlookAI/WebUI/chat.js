@@ -1027,11 +1027,23 @@
     }
   });
 
+  // Hide IMMEDIATELY on blur. Selection uses mousedown (fires before
+  // blur), so no delay is needed; the old 150ms delay left the box
+  // visible/interactive after focus left the textbox, so clicks landed
+  // on the stale dropdown instead of the pane ("can't click anywhere
+  // outside the text box").
   $input.addEventListener('blur', function() {
-    // Delay so a mousedown/click on an item can land first.
-    setTimeout(function() {
-      if (document.activeElement !== $input) hideMentionBox();
-    }, 150);
+    hideMentionBox();
+  });
+
+  // Any pointerdown outside the composer + dropdown closes the dropdown
+  // at once, so it can never sit over the messages area eating clicks.
+  document.addEventListener('pointerdown', function(e) {
+    if (!mentionBox || mentionBox.hidden) return;
+    if (mentionBox.contains(e.target)) return; // item mousedown selects first
+    var composer = document.getElementById('composer');
+    if (composer && composer.contains(e.target)) return; // clicks in textbox/buttons stay
+    hideMentionBox();
   });
 
   // -- Composer event wiring --------------------------------------

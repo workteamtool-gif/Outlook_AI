@@ -301,20 +301,13 @@ namespace OutlookAI.TaskPane.Chat
         {
             var surface = _surface;
             if (surface == null || _isDisposed) return;
-            MentionMailCache.PreloadAsync(() =>
-            {
-                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
-                {
-                    var search = surface.SearchMessages(new SearchMessagesArgs
-                    {
-                        Query = null,
-                        Scope = "current_folder",
-                        SortOrder = "newest",
-                        MaxResults = MentionMailCache.MaxPreloaded,
-                    }, cts.Token);
-                    return search != null ? (IReadOnlyList<MessageSummary>)search.Messages : null;
-                }
-            }, "ChatController");
+            // Lightweight Table read (one marshalled call, <=20 rows).
+            // Do NOT preload via SearchMessages: its AdvancedSearch
+            // primary path can park the Outlook UI thread for many
+            // seconds on some mailboxes ("Outlook not responding").
+            MentionMailCache.PreloadAsync(
+                () => surface.ListRecentInCurrentFolder(MentionMailCache.MaxPreloaded),
+                "ChatController");
         }
 
         private string BuildReferencesSection()

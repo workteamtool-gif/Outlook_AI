@@ -233,6 +233,109 @@ namespace OutlookAI.Services.Tools
             return FallbackIterativeSearch(args, filter, scopeMode, ct);
         }
 
+        /// <summary>
+        /// Lightweight first-N reader for the @-mention preload: ONE
+        /// marshalled UI-thread call that reads at most
+        /// <paramref name="maxItems"/> mail rows from the current folder's
+        /// Table (server-sorted newest first, bulk columns, no per-item
+        /// COM round trips, no AdvancedSearch subscription, no scope
+        /// walk). This replaces preload-via-SearchMessages, whose primary
+        /// AdvancedSearch path could park the Outlook UI thread for many
+        /// seconds on some mailboxes ("Outlook not responding" on pane
+        /// ready / folder switch). MUST be called from a background
+        /// thread; it blocks that thread like every other surface method.
+        /// </summary>
+        public IReadOnlyList<MessageSummary> ListRecentInCurrentFolder(int maxItems)
+        {
+            if (maxItems < 1) maxItems = 1;
+            if (maxItems > 50) maxItems = 50;
+            return _marshaller.RunAsync(() => ListRecentInCurrentFolderOnUi(maxItems), CancellationToken.None).GetAwaiter().GetResult()
+                ?? new List<MessageSummary>();
+        }
+
+        private List<MessageSummary> ListRecentInCurrentFolderOnUi(int maxItems)
+        {
+            var started = DateTimeOffset.UtcNow;
+            var results = new List<MessageSummary>();
+            try
+            {
+                var folder = ResolveCurrentFolder();
+                if (folder == null) return results;
+
+                Outlook.Table table;
+                try { table = folder.GetTable("", Outlook.OlTableContents.olUserItems); }
+                catch (COMException ex)
+                {
+                    OutlookAI.Diagnostics.TraceLog.Write("ListRecent GetTable failed: " + ex.Message, "LiveOutlookSurface");
+                    return results;
+                }
+
+                table.Columns.RemoveAll();
+                table.Columns.Add("EntryID");
+                table.Columns.Add("Subject");
+                table.Columns.Add("SenderName");
+                table.Columns.Add("SenderEmailAddress");
+                table.Columns.Add("ReceivedTime");
+                table.Columns.Add("MessageClass");
+
+                try { table.Sort("ReceivedTime", Outlook.OlSortOrder.olDescending); }
+                catch (COMException) { /* some stores reject Sort; folder order is usually newest-first anyway */ }
+
+                int rowsScanned = 0;
+                int rowScanCap = Math.Max(maxItems * 3, 30);
+                while (!table.EndOfTable && results.Count < maxItems && rowsScanned < rowScanCap)
+                {
+                    rowsScanned++;
+                    Outlook.Row row;
+                    try { row = table.GetNextRow(); }
+                    catch (COMException) { break; }
+                    if (row == null) break;
+
+                    string messageClass = "";
+                    try { messageClass = row["MessageClass"] as string ?? ""; } catch (COMException) { }
+                    if (!TableMessageClassFilter.IsMailMessage(messageClass)) continue;
+
+                    string entryId = "";
+                    string id = "";
+                    try { entryId = row["EntryID"] as string ?? ""; } catch (COMException) { }
+                    try { if (!string.IsNullOrEmpty(entryId)) id = _ids.Shorten(entryId); } catch (COMException) { }
+                    if (string.IsNullOrEmpty(id)) continue;
+
+                    string subject = "";
+                    string sender = "";
+                    try { subject = row["Subject"] as string ?? ""; } catch (COMException) { }
+                    try
+                    {
+                        var name = row["SenderName"] as string ?? "";
+                        var addr = row["SenderEmailAddress"] as string ?? "";
+                        sender = !string.IsNullOrEmpty(name) ? name : addr;
+                    }
+                    catch (COMException) { }
+                    DateTimeOffset received = default(DateTimeOffset);
+                    try { received = ToOffset((DateTime)row["ReceivedTime"]); }
+                    catch (Exception) { }
+
+                    results.Add(new MessageSummary
+                    {
+                        Id = id,
+                        Subject = subject,
+                        From = sender,
+                        ReceivedAt = received,
+                    });
+                }
+
+                OutlookAI.Diagnostics.TraceLog.Write(
+                    "ListRecentInCurrentFolder count=" + results.Count +
+                    " elapsedMs=" + (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds,
+                    "LiveOutlookSurface");
+            }
+            catch (COMException ex)
+            {
+                OutlookAI.Diagnostics.TraceLog.Write("ListRecentInCurrentFolder COMException: " + ex.Message, "LiveOutlookSurface");
+            }
+            return results;
+        }
+
         public MessageDetail ReadMessage(string messageId, bool includeFullBody) =>
             Run(() =>
             {

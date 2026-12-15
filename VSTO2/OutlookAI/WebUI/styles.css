@@ -609,7 +609,10 @@ html, body {
   padding: 4px 0;
 }
 .mention-box[hidden] {
-  display: none;
+  /* !important: the box is a flex child of #app; a hidden box must never
+     occupy space or intercept clicks over the messages/pane. */
+  display: none !important;
+  pointer-events: none;
 }
 .mention-item {
   display: flex;

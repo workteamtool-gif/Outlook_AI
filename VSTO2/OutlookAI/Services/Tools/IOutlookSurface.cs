@@ -35,6 +35,8 @@ namespace OutlookAI.Services.Tools
         /// constructed without an Explorer reference (compose-only panes).
         /// </summary>
         CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems);
+        /// <summary>Newest-first first-N mail summaries of the current folder via one Table read (for the @-mention preload). Background-thread friendly; never returns bodies.</summary>
+        IReadOnlyList<MessageSummary> ListRecentInCurrentFolder(int maxItems);
     }
 
     public sealed class ComposeStateResult
