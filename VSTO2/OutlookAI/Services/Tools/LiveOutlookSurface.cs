@@ -767,6 +767,16 @@ namespace OutlookAI.Services.Tools
 
         public FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
         {
+            // Legacy synchronous entry point (kept for the source-level
+            // tests and any non-UI caller). It blocks the calling thread
+            // for the whole render — never call it from the Outlook UI
+            // thread (the per-message PDF button path goes through
+            // ExportPdfAsync instead; see ExportBridge).
+            return ExportPdfAsync(args, ct).GetAwaiter().GetResult();
+        }
+
+        public async System.Threading.Tasks.Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
+        {
             if (args == null) throw new ArgumentNullException(nameof(args));
 
             ct.ThrowIfCancellationRequested();
@@ -800,7 +810,7 @@ namespace OutlookAI.Services.Tools
                     throw new ExportException("pdf_render_failed", "PdfRenderer not initialized");
                 }
 
-                pdfRenderer.RenderAsync(html, tempPath, ct).GetAwaiter().GetResult();
+                await pdfRenderer.RenderAsync(html, tempPath, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
 
                 try

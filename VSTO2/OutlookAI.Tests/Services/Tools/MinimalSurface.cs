@@ -32,6 +32,8 @@ namespace OutlookAI.Tests.Services.Tools
             => throw new System.NotImplementedException();
         public virtual FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
+        public virtual System.Threading.Tasks.Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
+            => System.Threading.Tasks.Task.FromResult(ExportPdf(args, ct));
         public virtual CreatedDraft CreateDraft(CreateDraftArgs args)
             => throw new System.NotImplementedException();
         public virtual void MarkAsRead(string messageId, bool read)

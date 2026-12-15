@@ -607,6 +607,7 @@ namespace OutlookAI.TaskPane
             public IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads) => new ThreadSummary[0];
             public FileSavedResult ExportExcel(ExportExcelArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
             public FileSavedResult ExportPdf(ExportPdfArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
+            public System.Threading.Tasks.Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => System.Threading.Tasks.Task.FromResult<FileSavedResult>(null);
             public CreatedDraft CreateDraft(CreateDraftArgs args) => null;
             public CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems)
                 => new CurrentSelectionResult { Folder = "", FolderId = "", Count = 0, Messages = new MessageDetail[0] };

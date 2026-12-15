@@ -37,6 +37,41 @@ namespace OutlookAI.Tests.TaskPane.Chat
         }
 
         [Fact]
+        public async Task ExportPdf_DoesNotBlockCaller_WhileRenderInFlight()
+        {
+            // Regression: the per-message PDF button froze Outlook because
+            // ExportPdf ran synchronously on the UI/bridge thread (incl. a
+            // .GetResult() on the WebView2 render). HandleAsync must return
+            // control while the render is in flight, run it off the caller
+            // thread, and still post onFileSaved when it completes.
+            var scripts = new List<string>();
+            var surface = new Surface
+            {
+                Result = SavedResult(),
+                Gate = new TaskCompletionSource<object>(),
+                Started = new TaskCompletionSource<bool>(),
+            };
+            var bridge = new ExportBridge(surface, new Policy(), s => { scripts.Add(s); return Task.CompletedTask; });
+            var callerThreadId = Thread.CurrentThread.ManagedThreadId;
+
+            var handledTask = bridge.HandleAsync("export_pdf", new JObject(
+                new JProperty("message_id", "msg_slow"),
+                new JProperty("filename_hint", "Report"),
+                new JProperty("content_markdown", "# Hello")), CancellationToken.None);
+
+            // The render has started but not finished: the caller must not
+            // be blocked waiting for it.
+            var started = await Task.WhenAny(surface.Started.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.Same(surface.Started.Task, started);
+            Assert.False(handledTask.IsCompleted);
+            Assert.NotEqual(callerThreadId, surface.ObservedThreadId);
+
+            surface.Gate.TrySetResult(null);
+            Assert.True(await handledTask);
+            Assert.Contains(scripts, s => s.Contains("outlookai.onFileSaved") && s.Contains("msg_slow"));
+        }
+
+        [Fact]
         public async Task ExportPdf_OnExceptionPostsErrorCard()
         {
             var scripts = new List<string>();
@@ -163,6 +198,24 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.True(catchIndex > switchIndex, fileName + " should catch exceptions after the switch body.");
         }
 
+        [Theory]
+        [InlineData("Chat", "ChatController.cs")]
+        [InlineData("InboxCopilot", "InboxCopilotController.cs")]
+        public void MentionLookup_UsesPreloadedCache_NoLiveSearchPerKeystroke(string folder, string fileName)
+        {
+            var source = File.ReadAllText(FindSourceFile("OutlookAI", "TaskPane", folder, fileName));
+            var start = source.IndexOf("private void HandleSearchMails", StringComparison.Ordinal);
+            Assert.True(start >= 0, fileName + " should have HandleSearchMails.");
+            var end = source.IndexOf("private void PreloadMentionMails", start, StringComparison.Ordinal);
+            var method = source.Substring(start, end - start);
+
+            Assert.Contains("MentionMailCache.Filter(query)", method);
+            Assert.DoesNotContain("SearchMessages", method);
+            Assert.DoesNotContain("Task.Run", method);
+            Assert.Contains("PreloadMentionMails();", source);
+            Assert.Contains("MentionMailCache.MaxPreloaded", source);
+        }
+
         private static FileSavedResult SavedResult()
         {
             return new FileSavedResult
@@ -203,6 +256,21 @@ namespace OutlookAI.Tests.TaskPane.Chat
                 if (Exception != null) throw Exception;
                 return Result;
             }
+
+            public override async Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
+            {
+                CallCount++;
+                ObservedArgs = args;
+                ObservedThreadId = Thread.CurrentThread.ManagedThreadId;
+                if (Started != null) Started.TrySetResult(true);
+                if (Gate != null) await Gate.Task.ConfigureAwait(false);
+                if (Exception != null) throw Exception;
+                return Result;
+            }
+
+            public TaskCompletionSource<object> Gate { get; set; }
+            public TaskCompletionSource<bool> Started { get; set; }
+            public int ObservedThreadId { get; private set; }
         }
 
         private sealed class Policy : IExportPathPolicy

@@ -23,6 +23,8 @@ namespace OutlookAI.Services.Tools
         IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads);
         FileSavedResult ExportExcel(ExportExcelArgs args, CancellationToken ct = default(CancellationToken));
         FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken));
+        /// <summary>Async PDF export: the WebView2 render runs on PdfRenderer's own STA thread instead of blocking the Outlook UI thread. Prefer this over <see cref="ExportPdf"/> from any UI-thread call site.</summary>
+        System.Threading.Tasks.Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, CancellationToken ct = default(CancellationToken));
         CreatedDraft CreateDraft(CreateDraftArgs args);
         void MarkAsRead(string messageId, bool read);
         void FlagMessage(string messageId, string flag);

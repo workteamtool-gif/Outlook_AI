@@ -29,6 +29,24 @@ namespace OutlookAI.Tests.Services.Export
             Assert.Contains("<< _webView.EnsureCoreWebView2Async", source);
         }
 
+        [Fact]
+        public void RenderAsync_LogsElapsedTime()
+        {
+            var source = File.ReadAllText(FindSourceFile("OutlookAI", "Services", "Export", "PdfRenderer.cs"));
+
+            Assert.Contains("elapsedMs=", source);
+        }
+
+        [Fact]
+        public void LiveSurface_ExportPdfAsync_AwaitsRenderInsteadOfBlocking()
+        {
+            var source = File.ReadAllText(FindSourceFile("OutlookAI", "Services", "Tools", "LiveOutlookSurface.cs"));
+
+            Assert.Contains("ExportPdfAsync(ExportPdfArgs args", source);
+            Assert.Contains("await pdfRenderer.RenderAsync(html, tempPath, ct).ConfigureAwait(false);", source);
+            Assert.DoesNotContain("pdfRenderer.RenderAsync(html, tempPath, ct).GetAwaiter().GetResult()", source);
+        }
+
         private static string FindSourceFile(params string[] relativeParts)
         {
             var current = new DirectoryInfo(Directory.GetCurrentDirectory());

@@ -46,6 +46,17 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public async Task Execute_UsesAsyncExportPdf()
+        {
+            var surface = new Surface { Result = SavedResult() };
+            var tool = new OutlookExportPdfTool();
+
+            await tool.ExecuteAsync(ValidArgsJson(), surface, CancellationToken.None);
+
+            Assert.Equal(1, surface.AsyncCallCount);
+        }
+
+        [Fact]
         public async Task Execute_CapturesParsedArgs()
         {
             var surface = new Surface { Result = SavedResult() };
@@ -172,6 +183,16 @@ namespace OutlookAI.Tests.Services.Tools
                 if (Exception != null) throw Exception;
                 return Result;
             }
+
+            // The tool must go through the async surface method so the
+            // model-triggered export does not block its caller either.
+            public override Task<FileSavedResult> ExportPdfAsync(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
+            {
+                AsyncCallCount++;
+                return Task.FromResult(ExportPdf(args, ct));
+            }
+
+            public int AsyncCallCount { get; private set; }
         }
     }
 }

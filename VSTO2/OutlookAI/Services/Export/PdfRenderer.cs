@@ -41,8 +41,10 @@ namespace OutlookAI.Services.Export
             {
                 if (_disposed) throw new ObjectDisposedException(nameof(PdfRenderer));
                 TraceLog.Write("RenderAsync start path=" + outputPath, LogSource);
+                var startedAt = DateTime.UtcNow;
                 var length = await RunOnRendererThreadAsync(() => RenderOnRendererThreadAsync(html, outputPath, ct), ct).ConfigureAwait(false);
-                TraceLog.Write("RenderAsync complete bytes=" + length, LogSource);
+                TraceLog.Write("RenderAsync complete bytes=" + length +
+                    " elapsedMs=" + (long)(DateTime.UtcNow - startedAt).TotalMilliseconds, LogSource);
                 return length;
             }
             finally
