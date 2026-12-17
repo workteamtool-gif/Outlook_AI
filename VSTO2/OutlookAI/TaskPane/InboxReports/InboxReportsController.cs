@@ -35,8 +35,8 @@ namespace OutlookAI.TaskPane.InboxReports
 
         private WebView2 _webView;
         private CancellationTokenSource _activeCts;
-        private bool _isReady;
-        private bool _isDisposed;
+        private volatile bool _isReady;
+        private volatile bool _isDisposed;
         private bool _turnInFlight;
         private int _nextMessageId;
         private Label _fallbackLabel;
@@ -176,6 +176,7 @@ namespace OutlookAI.TaskPane.InboxReports
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushReportChips();
+            _ = RunScript("outlookai.setMentionsEnabled(false);");
             TraceLog.Write("OnWebViewReady completed", "InboxReports");
         }
 

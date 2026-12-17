@@ -93,13 +93,14 @@ namespace OutlookAI.Services.Models
         }
 
         /// <summary>
-        /// Wire value for <paramref name="effort"/>, or null for Auto (omit
-        /// the field, so the provider's default applies).
+        /// Wire value for <paramref name="effort"/>, or null for Auto or an
+        /// unrecognized value (omit the field, so the provider's default applies).
         /// </summary>
         public static string ToWireValue(string effort)
         {
-            if (IsAuto(effort)) return null;
-            return effort.Trim().ToLowerInvariant();
+            var normalized = NormalizeEffort(effort);
+            if (normalized == null || IsAuto(normalized)) return null;
+            return normalized.ToLowerInvariant();
         }
     }
 }

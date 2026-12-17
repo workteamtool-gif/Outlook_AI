@@ -269,14 +269,22 @@ namespace OutlookAI.Services.Tools
                     OutlookAI.Diagnostics.TraceLog.Write("ListRecent GetTable failed: " + ex.Message, "LiveOutlookSurface");
                     return results;
                 }
+                if (table == null) return results;
 
-                table.Columns.RemoveAll();
-                table.Columns.Add("EntryID");
-                table.Columns.Add("Subject");
-                table.Columns.Add("SenderName");
-                table.Columns.Add("SenderEmailAddress");
-                table.Columns.Add("ReceivedTime");
-                table.Columns.Add("MessageClass");
+                try
+                {
+                    table.Columns.RemoveAll();
+                    table.Columns.Add("EntryID");
+                    table.Columns.Add("Subject");
+                    table.Columns.Add("SenderName");
+                    table.Columns.Add("ReceivedTime");
+                    table.Columns.Add("MessageClass");
+                    try { table.Columns.Add("SenderEmailAddress"); } catch (COMException) { }
+                }
+                catch (COMException ex)
+                {
+                    OutlookAI.Diagnostics.TraceLog.Write("ListRecent Columns COMException: " + ex.Message, "LiveOutlookSurface");
+                }
 
                 try { table.Sort("ReceivedTime", Outlook.OlSortOrder.olDescending); }
                 catch (COMException) { /* some stores reject Sort; folder order is usually newest-first anyway */ }
@@ -302,18 +310,19 @@ namespace OutlookAI.Services.Tools
                     if (string.IsNullOrEmpty(id)) continue;
 
                     string subject = "";
-                    string sender = "";
+                    string senderName = "";
+                    string senderEmail = "";
                     try { subject = row["Subject"] as string ?? ""; } catch (COMException) { }
+                    try { senderName = row["SenderName"] as string ?? ""; } catch (COMException) { }
+                    try { senderEmail = row["SenderEmailAddress"] as string ?? ""; } catch (COMException) { }
+                    var sender = !string.IsNullOrEmpty(senderName) ? senderName : senderEmail;
+                    DateTimeOffset received = default(DateTimeOffset);
                     try
                     {
-                        var name = row["SenderName"] as string ?? "";
-                        var addr = row["SenderEmailAddress"] as string ?? "";
-                        sender = !string.IsNullOrEmpty(name) ? name : addr;
+                        var rt = row["ReceivedTime"];
+                        if (rt is DateTime dt) received = ToOffset(dt);
                     }
                     catch (COMException) { }
-                    DateTimeOffset received = default(DateTimeOffset);
-                    try { received = ToOffset((DateTime)row["ReceivedTime"]); }
-                    catch (Exception) { }
 
                     results.Add(new MessageSummary
                     {

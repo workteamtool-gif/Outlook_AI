@@ -104,7 +104,7 @@ namespace OutlookAI.QuickTools
                             }
 
                             var note = result.NoneAnalyzed
-                                ? "ChatGPT couldn't analyze these images, so they have basic cleanup only. Check each page before saving."
+                                ? "The AI provider couldn't analyze these images, so they have basic cleanup only. Check each page before saving."
                                 : null;
                             var heading = "\"" + subject + "\" from " + sender;
                             var folder = runFolder;

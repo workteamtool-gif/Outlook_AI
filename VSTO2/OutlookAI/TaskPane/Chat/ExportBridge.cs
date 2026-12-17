@@ -65,13 +65,12 @@ namespace OutlookAI.TaskPane.Chat
                 // ExportPdf renders via WebView2 (seconds, incl. first-touch
                 // cold start on the renderer's STA thread) and writes the file.
                 // Neither may run on the Outlook UI thread: OnWebMessageReceived
-                // fires there, so the old synchronous call froze Outlook (and
-                // the chat pane) for the whole render — "everything is stuck"
-                // on clicking the PDF button. Yield first, then await the
-                // async export; the completion script marshals back to the UI
-                // thread via RunScript.
-                await Task.Yield();
-                var saved = await _surface.ExportPdfAsync(args, ct).ConfigureAwait(false);
+                // fires there, so calling it synchronously (or even after
+                // Task.Yield(), which posts back onto WindowsFormsSynchronizationContext)
+                // still runs synchronous file IO and HTML rendering on the UI
+                // thread. Offload via Task.Run so the entire export runs off
+                // the UI thread; completion scripts marshal back via RunScript.
+                var saved = await Task.Run(() => _surface.ExportPdfAsync(args, ct), ct).ConfigureAwait(false);
                 var fileInfo = new JObject(
                     new JProperty("path", saved?.Path ?? ""),
                     new JProperty("file_url", saved?.FileUrl ?? ""),

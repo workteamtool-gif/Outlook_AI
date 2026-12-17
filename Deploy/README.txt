@@ -306,7 +306,7 @@ Then bake the installer into the image:
 4. First-run experience for end users: open Outlook -> AI Assistant ->
    first action opens Settings if the provider is not configured yet
    (admin password, then Base URL / API key / Model under AI Behavior).
-   On RDS-style images, pre-configure C:\ProgramFiles\OutlookAI\config.xml
+   On RDS-style images, pre-configure C:\Program Files\OutlookAI\config.xml
    or the shared C:\ProgramData\OutlookAI\config.xml from Shape B.
 
 

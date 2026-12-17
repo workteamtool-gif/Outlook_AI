@@ -40,7 +40,7 @@ namespace OutlookAI
         public IdResolver IdResolver { get; private set; }
         public OutlookAI.Services.Tools.IOutlookAdvancedSearchRunner AdvancedSearchRunner
         {
-            get { EnsureAdvancedSearchServices(); return _advancedSearchRunner; }
+            get { EnsureAdvancedSearchServices(); return System.Threading.Volatile.Read(ref _advancedSearchRunner); }
         }
         public OutlookAI.Services.Tools.IFolderClassifier FolderClassifier
         {
@@ -49,20 +49,34 @@ namespace OutlookAI
 
         private void EnsureAdvancedSearchServices()
         {
-            if (_advancedSearchRunner != null) return;
+            if (System.Threading.Volatile.Read(ref _advancedSearchRunner) != null) return;
             lock (_advancedSearchLock)
             {
                 if (_advancedSearchRunner != null) return;
+                var classifier = new OutlookAI.Services.Tools.FolderClassifier();
                 var host = new OutlookAI.Services.Tools.LiveAdvancedSearchHost(
                     this.Application, OutlookMarshaller, IdResolver);
+                OutlookAI.Services.Tools.OutlookAdvancedSearchRunner runner;
+                try
+                {
+                    runner = new OutlookAI.Services.Tools.OutlookAdvancedSearchRunner(host);
+                }
+                catch
+                {
+                    try { host.Dispose(); } catch { }
+                    throw;
+                }
+                // Publish dependent fields before the release-fenced runner
+                // reference so concurrent unlocked readers never observe null.
+                _folderClassifier = classifier;
                 _advancedSearchHost = host;
-                _advancedSearchRunner = new OutlookAI.Services.Tools.OutlookAdvancedSearchRunner(host);
-                _folderClassifier = new OutlookAI.Services.Tools.FolderClassifier();
+                System.Threading.Volatile.Write(ref _advancedSearchRunner, runner);
                 TraceLog.Write("AdvancedSearch services constructed (lazy)", "ThisAddIn");
             }
         }
-        private PdfRenderer _pdfRenderer;
-        public PdfRenderer PdfRenderer => _pdfRenderer ?? (_pdfRenderer = new PdfRenderer());
+        private readonly Lazy<PdfRenderer> _pdfRenderer =
+            new Lazy<PdfRenderer>(() => new PdfRenderer());
+        public PdfRenderer PdfRenderer => _pdfRenderer.Value;
         private ExportPathResolver _exportPathResolver;
         public ExportPathResolver ExportPathResolver => _exportPathResolver ?? (_exportPathResolver = new ExportPathResolver());
         private IExportPathPolicy _exportPathPolicy;
@@ -157,7 +171,7 @@ namespace OutlookAI
                 catch (Exception ex) { TraceLog.Write("Runner dispose: " + ex.Message, "ThisAddIn"); }
                 try { _advancedSearchHost?.Dispose(); }
                 catch (Exception ex) { TraceLog.Write("Host dispose: " + ex.Message, "ThisAddIn"); }
-                try { _pdfRenderer?.Dispose(); }
+                try { if (_pdfRenderer.IsValueCreated) _pdfRenderer.Value.Dispose(); }
                 catch (Exception ex) { TraceLog.Write("PDF renderer dispose: " + ex.Message, "ThisAddIn"); }
 
                 // Dispose only what was actually created (accessing the Lazy
@@ -330,9 +344,10 @@ namespace OutlookAI
         }
 
         /// <summary>
-        /// "הפנה לצ'אט" button on the Explorer/Read ribbon and context menu.
-        /// Resolves the currently selected mail(s), opens the Inbox Copilot pane,
-        /// and pins the message(s) as references for the chat.
+        /// "הפנה לצ'אט" button on the Explorer/Read ribbon.
+        /// Resolves the opened mail (Read Inspector) or currently selected
+        /// mail(s) (Explorer), opens the Inbox Copilot pane, and pins the
+        /// message(s) as references for the chat.
         /// </summary>
         public void ReferenceMail(object context)
         {
@@ -340,39 +355,40 @@ namespace OutlookAI
                 try
                 {
                     var mails = new System.Collections.Generic.List<Outlook.MailItem>();
-                    var explorer = context as Outlook.Explorer;
-                    if (explorer == null)
+                    Outlook.Explorer explorer = null;
+
+                    // When invoked from an opened mail (TabReadMessage), context is
+                    // an Inspector: always pin that opened mail rather than whatever
+                    // happens to be selected in the background Explorer.
+                    if (context is Outlook.Inspector inspector)
                     {
-                        explorer = SafeActiveExplorer();
+                        object item = null;
+                        try { item = inspector.CurrentItem; } catch (COMException) { }
+                        if (item is Outlook.MailItem opened) mails.Add(opened);
                     }
-                    if (explorer != null)
+                    else
                     {
-                        Outlook.Selection selection = null;
-                        try { selection = explorer.Selection; } catch (COMException) { }
-                        if (selection != null)
+                        explorer = context as Outlook.Explorer ?? SafeActiveExplorer();
+                        if (explorer != null)
                         {
-                            // Outlook Selection is 1-based.
-                            for (int i = 1; i <= selection.Count; i++)
+                            Outlook.Selection selection = null;
+                            try { selection = explorer.Selection; } catch (COMException) { }
+                            if (selection != null)
                             {
-                                object selItem = null;
-                                try { selItem = selection[i]; } catch (COMException) { continue; }
-                                if (selItem is Outlook.MailItem m) mails.Add(m);
+                                // Outlook Selection is 1-based.
+                                for (int i = 1; i <= selection.Count; i++)
+                                {
+                                    object selItem = null;
+                                    try { selItem = selection[i]; } catch (COMException) { continue; }
+                                    if (selItem is Outlook.MailItem m) mails.Add(m);
+                                }
                             }
                         }
                     }
+
                     if (mails.Count == 0)
                     {
-                        var inspector = context as Outlook.Inspector;
-                        if (inspector != null)
-                        {
-                            object item = null;
-                            try { item = inspector.CurrentItem; } catch (COMException) { }
-                            if (item is Outlook.MailItem opened) mails.Add(opened);
-                        }
-                    }
-                    if (mails.Count == 0)
-                    {
-                        MessageBox.Show("Select one or more emails first.", "OutlookAI",
+                        MessageBox.Show("יש לבחור הודעת דוא\"ל אחת או יותר תחילה.", "OutlookAI",
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
@@ -382,7 +398,7 @@ namespace OutlookAI
                     }
                     if (explorer == null)
                     {
-                        MessageBox.Show("Open Outlook to your Inbox first, then reference the mail.",
+                        MessageBox.Show("יש לפתוח את תיבת הדואר ב-Outlook תחילה ולאחר מכן להפנות את ההודעה.",
                             "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
@@ -397,7 +413,11 @@ namespace OutlookAI
                         try { shortId = IdResolver?.Shorten(mail.EntryID ?? "") ?? ""; }
                         catch (Exception) { continue; }
                         if (string.IsNullOrEmpty(shortId)) continue;
-                        controller?.PinReference(shortId, SafeText(() => mail.Subject), SafeText(() => mail.SenderName));
+                        var senderName = SafeText(() => mail.SenderName);
+                        var sender = !string.IsNullOrEmpty(senderName)
+                            ? senderName
+                            : SafeText(() => mail.SenderEmailAddress);
+                        controller?.PinReference(shortId, SafeText(() => mail.Subject), sender);
                         pinned++;
                     }
                     TraceLog.Write("ReferenceMail pinned " + pinned + " message(s)", "ThisAddIn");
@@ -405,7 +425,7 @@ namespace OutlookAI
                 catch (Exception ex)
                 {
                     TraceLog.Write("ReferenceMail error: " + ex, "ThisAddIn");
-                    MessageBox.Show("Error: " + ex.Message, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("שגיאה: " + ex.Message, "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
         }
 
@@ -418,7 +438,7 @@ namespace OutlookAI
         private static string SafeText(Func<string> read)
         {
             try { return read() ?? ""; }
-            catch (COMException) { return ""; }
+            catch (Exception) { return ""; }
         }
 
         // Reuse the Explorer's Inbox Copilot pane (making it visible) or

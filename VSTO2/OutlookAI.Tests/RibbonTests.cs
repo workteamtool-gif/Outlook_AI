@@ -54,8 +54,8 @@ namespace OutlookAI.Tests
             Assert.Equal("PictureCrop", (string)item.Attribute("imageMso"));
         }
 
-        // "הפנה לצ'אט" must sit on both the Explorer and opened-mail ribbons
-        // and in the mail context menu, wired to the reference handler.
+        // "הפנה לצ'אט" must sit on both the Explorer and opened-mail ribbons,
+        // wired to the reference handler.
         [Theory]
         [InlineData("TabMail")]
         [InlineData("TabReadMessage")]

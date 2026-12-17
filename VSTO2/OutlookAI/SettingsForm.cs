@@ -495,15 +495,6 @@ namespace OutlookAI
             }
         }
 
-        // The models the dropdown offers: the listed ones, plus hidden catalog
-        // models in play (the saved one, and a hidden replacement it retired
-        // to), so Save AI Settings doesn't silently swap them for the first
-        // listed model.
-        // Fills the model dropdown from the catalog, selecting preferModel when
-        // offered, else the model requests actually use.
-        // Invariant culture: the Gregorian calendar can format any date the
-        // catalog parser accepts; e.g. ar-SA's UmAlQura throws past 2077.
-        // Null when both copies were written.
         private void RefreshReasoningEffortChoices(string model, string preferEffort)
         {
             var efforts = Config.ReasoningEffortsForModel(model);
@@ -645,6 +636,9 @@ namespace OutlookAI
             _customApiKeyBaseline = Config.CustomApiKey ?? "";
             _customModelBaseline = Config.CustomModel ?? "";
             _effortBaseline = Config.ReasoningEffort;
+            _txtCustomBaseUrl.Text = _customBaseUrlBaseline;
+            _txtCustomApiKey.Text = _customApiKeyBaseline;
+            _cmbCustomModel.Text = _customModelBaseline;
             RefreshReasoningEffortChoices(_cmbCustomModel.Text, _intendedEffort);
             ShowSavedWriteTools();
 

@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Xunit;
 
@@ -51,7 +52,7 @@ namespace OutlookAI.Tests.Services.Export
         public void LiveSurface_ListRecent_UsesSingleTableRead_NoAdvancedSearch()
         {
             var source = File.ReadAllText(FindSourceFile("OutlookAI", "Services", "Tools", "LiveOutlookSurface.cs"));
-            var start = source.IndexOf("ListRecentInCurrentFolderOnUi", StringComparison.Ordinal);
+            var start = source.IndexOf("private List<MessageSummary> ListRecentInCurrentFolderOnUi", StringComparison.Ordinal);
             Assert.True(start >= 0, "ListRecentInCurrentFolderOnUi should exist.");
             var end = source.IndexOf("public MessageDetail ReadMessage", start, StringComparison.Ordinal);
             var method = source.Substring(start, end - start);

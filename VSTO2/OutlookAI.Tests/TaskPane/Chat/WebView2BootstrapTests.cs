@@ -227,6 +227,17 @@ namespace OutlookAI.Tests.TaskPane.Chat
             Assert.Contains(".msg-action:disabled", stylesCss);
         }
 
+        [Fact]
+        public void WebUi_MentionEnterSelection_DoesNotAlsoSendInput()
+        {
+            var chatJs = File.ReadAllText(FindSourceFile("OutlookAI", "WebUI", "chat.js"));
+
+            Assert.Contains("e.stopImmediatePropagation();", chatJs);
+            Assert.Contains("if (e.defaultPrevented) return;", chatJs);
+            Assert.Contains("setMentionsEnabled", chatJs);
+            Assert.DoesNotContain("payload: { query: '', seq: 0 }", chatJs);
+        }
+
         private static string FindSourceFile(params string[] relativeParts)
         {
             var current = new DirectoryInfo(Directory.GetCurrentDirectory());

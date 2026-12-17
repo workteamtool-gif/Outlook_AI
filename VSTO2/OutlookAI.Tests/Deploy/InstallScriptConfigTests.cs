@@ -224,10 +224,12 @@ namespace OutlookAI.Tests.Deploy
                 "$enc = [Text.Encoding]::GetEncoding(1252)",
                 "$v2 = $enc.GetBytes('<?xml version=\"1.0\" encoding=\"windows-1252\"?><Config><AdminPassword>' + $password + '</AdminPassword></Config>')",
                 "$v1 = $enc.GetBytes('<?xml version=\"1.0\" encoding=\"windows-1252\"?><Config><ApiKey>x</ApiKey><AdminPassword>' + $password + '</AdminPassword></Config>')",
-                "'v2=' + (([xml](Get-OutlookAIGlobalConfig -PreviousBytes $v2)).DocumentElement.SelectSingleNode('AdminPassword').InnerText -ceq $password)",
+                "'v2-keep=' + ($null -eq (Get-OutlookAIGlobalConfig -PreviousBytes $v2))",
+                "'v2-backup=' + (([xml](Get-OutlookAIGlobalConfig -PreviousBytes $null -BackupBytes $v2)).DocumentElement.SelectSingleNode('AdminPassword').InnerText -ceq $password)",
                 "'v1=' + (([xml](Get-OutlookAIGlobalConfig -PreviousBytes $v1)).DocumentElement.SelectSingleNode('AdminPassword').InnerText -ceq $password)"));
 
-            Assert.Equal("True", r["v2"]);
+            Assert.Equal("True", r["v2-keep"]);
+            Assert.Equal("True", r["v2-backup"]);
             Assert.Equal("True", r["v1"]);
         }
 
@@ -336,7 +338,8 @@ namespace OutlookAI.Tests.Deploy
         {
             using (var sandbox = new InstallSandbox())
             {
-                var original = Encoding.UTF8.GetBytes("<Config><AdminPassword>s3cret</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows></Config>");
+                // A v1 file triggers a rewrite in step 5; a folder at .new makes staging fail.
+                var original = Encoding.UTF8.GetBytes("<Config><ApiKey>sk-ant</ApiKey><AdminPassword>s3cret</AdminPassword></Config>");
                 File.WriteAllBytes(sandbox.ConfigPath, original);
 
                 // A folder where step 5 stages the new file makes that write fail.
@@ -354,7 +357,8 @@ namespace OutlookAI.Tests.Deploy
         {
             using (var sandbox = new InstallSandbox())
             {
-                var original = Encoding.UTF8.GetBytes("<Config><AdminPassword>s3cret</AdminPassword><MaxBulkExportRows>750</MaxBulkExportRows></Config>");
+                // A v1 file triggers a rewrite + File.Replace swap in step 5.
+                var original = Encoding.UTF8.GetBytes("<Config><ApiKey>sk-ant</ApiKey><AdminPassword>s3cret</AdminPassword></Config>");
                 File.WriteAllBytes(sandbox.ConfigPath, original);
 
                 // A folder where the replaced file is set aside makes File.Replace fail.

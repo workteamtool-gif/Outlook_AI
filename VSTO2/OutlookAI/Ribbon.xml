@@ -15,7 +15,7 @@
 							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): ספק AI, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 				</group>
 			</tab>
@@ -40,7 +40,7 @@
 							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): ספק AI, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 					<menu id="mnuQuickToolsExplorer"
 						  label="כלים מהירים"
@@ -79,7 +79,7 @@
 							label="הגדרות"
 							size="large"
 							onAction="OnSettingsClick"
-							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): התחברות, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
+							supertip="פתח את הגדרות OutlookAI (סיסמת מנהל): ספק AI, מודל, רמת חשיבה, כלי כתיבה ועדכונים."
 							imageMso="CurrentViewSettings" />
 					<button id="btnReferenceMailRead"
 							label="הפנה לצ'אט"
@@ -92,12 +92,13 @@
 		</tabs>
 		<!--
 		  NOTE (ribbon regression fix): a <contextMenus> section was here
-		  (ContextMenuMailItem -> OnReferenceMailClick) and the custom ribbon
-		  stopped appearing entirely. One schema-invalid construct makes
-		  Office drop the whole customUI document, so the context-menu entry
-		  is removed until it can be validated on a machine with classic
-		  Outlook. The "הפנה לצ'אט" ribbon buttons remain and cover the
-		  feature. Do not re-add <contextMenus> without on-machine validation.
+		  inside <ribbon> (ContextMenuMailItem -> OnReferenceMailClick),
+		  which is schema-invalid in Office CustomUI 2009/07 (<contextMenus>
+		  is a direct child of <customUI>, not <ribbon>), causing Office to
+		  drop the whole customUI document. The context-menu entry stays
+		  out until validated on a machine with classic Outlook; the
+		  "הפנה לצ'אט" ribbon buttons cover the feature meanwhile.
+		  Do not re-add <contextMenus> without on-machine validation.
 		-->
 	</ribbon>
 </customUI>

@@ -807,10 +807,18 @@
     setMentionCache: function(results) {
       mentionCache = results || [];
       mentionCacheReady = true;
+      mentionCacheRequested = false;
       if (mentionBox && !mentionBox.hidden) {
         var st = mentionState();
         if (st) renderMentionResults(filterMentionCache(st.query));
       }
+    },
+
+    // Enable or disable @-mention autocomplete (disabled in panes such as
+    // Inbox Reports that do not support pinned mail references).
+    setMentionsEnabled: function(enabled) {
+      mentionsEnabled = !!enabled;
+      if (!mentionsEnabled) hideMentionBox();
     },
 
     // Reasoning effort is always read from Settings (no per-turn dropdown).
@@ -837,14 +845,15 @@
   var mentionBox = null;
   var mentionStart = -1;   // index of '@' in the textarea value
   var mentionResults = [];
-  var mentionTimer = null;
   var mentionQuery = '';
   var mentionSeq = 0;      // monotonically increasing request sequence
   var mentionCache = [];           // preloaded first-20 mails (host-pushed)
   var mentionCacheReady = false;   // true once the host pushed the cache
   var mentionCacheRequested = false;
+  var mentionsEnabled = true;
 
   function mentionState() {
+    if (!mentionsEnabled) return null;
     if (!$input || document.activeElement !== $input) return null;
     var caret = $input.selectionStart;
     if (caret == null) return null;
@@ -873,8 +882,8 @@
   }
 
   // Instant: render straight from the preloaded cache. Only when the
-  // cache has not arrived yet do we ask the host to preload (empty
-  // query) and show the searching hint meanwhile.
+  // cache has not arrived yet do we ask the host to preload and show
+  // the searching hint meanwhile.
   function requestMentionSearch(query) {
     if (mentionCacheReady) {
       mentionQuery = query;
@@ -885,7 +894,8 @@
     mentionQuery = query;
     if (!mentionCacheRequested) {
       mentionCacheRequested = true;
-      postToHost({ type: 'search_mails', payload: { query: '', seq: 0 } });
+      mentionSeq++;
+      postToHost({ type: 'search_mails', payload: { query: mentionQuery, seq: mentionSeq } });
     }
     showMentionSearching();
   }
@@ -943,7 +953,7 @@
       mentionResults.forEach(function(r, idx) {
         var item = document.createElement('button');
         item.type = 'button';
-        item.className = 'mention-item';
+        item.className = idx === 0 ? 'mention-item active' : 'mention-item';
         item.setAttribute('role', 'option');
         item.dataset.index = String(idx);
         var subj = document.createElement('span');
@@ -972,7 +982,7 @@
     var st = mentionState();
     if (st) {
       var val = $input.value;
-      var caret = $input.selectionStart || val.length;
+      var caret = $input.selectionStart != null ? $input.selectionStart : val.length;
       $input.value = val.slice(0, st.start) + val.slice(caret);
       try { $input.setSelectionRange(st.start, st.start); } catch (e) { /* best-effort */ }
     }
@@ -990,7 +1000,6 @@
     if (!st) {
       if (mentionBox && !mentionBox.hidden) hideMentionBox();
       mentionQuery = '';
-      if (mentionTimer) { clearTimeout(mentionTimer); mentionTimer = null; }
       return;
     }
     mentionStart = st.start;
@@ -998,30 +1007,36 @@
   });
 
   $input.addEventListener('keydown', function(e) {
-    if (mentionBox && !mentionBox.hidden && mentionResults.length) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        var items = mentionBox.querySelectorAll('.mention-item');
-        if (!items.length) return;
-        var active = mentionBox.querySelector('.mention-item.active');
-        var idx = active ? parseInt(active.dataset.index, 10) : -1;
-        idx = (e.key === 'ArrowDown') ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
-        for (var i = 0; i < items.length; i++) {
-          items[i].classList.toggle('active', i === idx);
-        }
-        return;
+    if (!mentionBox || mentionBox.hidden) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hideMentionBox();
+      return;
+    }
+    if (!mentionResults.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var items = mentionBox.querySelectorAll('.mention-item');
+      if (!items.length) return;
+      var active = mentionBox.querySelector('.mention-item.active');
+      var idx = active ? parseInt(active.dataset.index, 10) : -1;
+      idx = (e.key === 'ArrowDown') ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.toggle('active', i === idx);
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        var act = mentionBox.querySelector('.mention-item.active');
-        if (act) {
-          e.preventDefault();
-          selectMention(parseInt(act.dataset.index, 10));
-          return;
-        }
+      if (items[idx] && items[idx].scrollIntoView) {
+        try { items[idx].scrollIntoView({ block: 'nearest' }); } catch (err) { /* best-effort */ }
       }
-      if (e.key === 'Escape') {
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      var act = mentionBox.querySelector('.mention-item.active');
+      if (act) {
         e.preventDefault();
-        hideMentionBox();
+        e.stopImmediatePropagation();
+        selectMention(parseInt(act.dataset.index, 10));
         return;
       }
     }
@@ -1079,6 +1094,7 @@
 
   // Enter sends, Shift+Enter inserts a newline (standard chat UX).
   $input.addEventListener('keydown', function(e) {
+    if (e.defaultPrevented) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendInput();

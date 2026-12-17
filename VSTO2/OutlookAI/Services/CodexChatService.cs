@@ -638,10 +638,6 @@ namespace OutlookAI.Services
             }
         }
 
-        // Reads the Responses SSE stream and accumulates output text deltas.
-        // The final assistant text arrives either as a sequence of
-        // `response.output_text.delta` events ending with `response.completed`,
-        // or as a single `response.output_text.done` event with `text` set.
         // -------------------------------------------------------------------
         // Prompt + message construction (preserves v1 ClaudeService behavior)
         // -------------------------------------------------------------------

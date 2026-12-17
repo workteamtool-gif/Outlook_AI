@@ -128,6 +128,21 @@ namespace OutlookAI.Tests
             Assert.Equal(expected, Config.ReasoningEffortsForModel(null));
         }
 
+        [Theory]
+        [InlineData("Auto", null)]
+        [InlineData("None", null)]
+        [InlineData("", null)]
+        [InlineData(null, null)]
+        [InlineData("Extreme", null)]
+        [InlineData("turbo", null)]
+        [InlineData("Low", "low")]
+        [InlineData("XHigh", "xhigh")]
+        [InlineData("  medium  ", "medium")]
+        public void ResolveWireEffort_ValidatesAndLowercasesOrOmits(string input, string expected)
+        {
+            Assert.Equal(expected, Config.ResolveWireEffort(input));
+        }
+
         [Fact]
         public void NotifyAiSettingsChanged_RunsEveryHandler_EvenIfOneThrows()
         {

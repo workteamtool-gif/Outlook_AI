@@ -35,8 +35,8 @@ namespace OutlookAI.TaskPane.Chat
 
         private WebView2 _webView;
         private CancellationTokenSource _activeCts;
-        private bool _isReady;
-        private bool _isDisposed;
+        private volatile bool _isReady;
+        private volatile bool _isDisposed;
         private bool _turnInFlight;
         private int _nextMessageId;
         private Label _fallbackLabel;
@@ -217,6 +217,10 @@ namespace OutlookAI.TaskPane.Chat
             PushReasoningOptions();
             PushContextStripFromSurface();
             PushReferences();
+            if (MentionMailCache.HasLoaded)
+            {
+                OnMentionCachePreloaded();
+            }
             PreloadMentionMails();
             TraceLog.Write("OnWebViewReady completed", "ChatController");
         }
@@ -268,9 +272,6 @@ namespace OutlookAI.TaskPane.Chat
             }
         }
 
-        // @-mention autocomplete backend (same as InboxCopilotController):
-        // background thread + current_folder scope + generation guard, so a
-        // slow search can never freeze typing on the UI thread.
         // @-mention autocomplete: answered instantly from the preloaded
         // first-20 cache (MentionMailCache) - no live search per keystroke.
         // The cache is (re)loaded in the background on ready / folder
@@ -281,11 +282,14 @@ namespace OutlookAI.TaskPane.Chat
             var seq = (int?)payload?["seq"] ?? 0;
             if (_isDisposed) return;
             var results = MentionMailCache.Filter(query);
-            _ = RunScript("outlookai.setMentionResults(" +
-                results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
-            if (MentionMailCache.Snapshot().Count == 0)
+            if (MentionMailCache.HasLoaded)
             {
-                PreloadMentionMails(); // first @ before preload finished: warm it now
+                _ = RunScript("outlookai.setMentionResults(" +
+                    results.ToString(Newtonsoft.Json.Formatting.None) + ", " + seq + ");");
+            }
+            else
+            {
+                PreloadMentionMails(); // first @ before preload finished: warm it now; setMentionCache will render
             }
         }
 

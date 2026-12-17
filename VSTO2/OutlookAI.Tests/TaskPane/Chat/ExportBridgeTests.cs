@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 using Newtonsoft.Json.Linq;
 using OutlookAI.Services.Export;
 using OutlookAI.Services.Tools;
 using OutlookAI.TaskPane.Chat;
+using OutlookAI.Tests.Helpers;
 using OutlookAI.Tests.Services.Tools;
 using Xunit;
 
@@ -52,12 +54,19 @@ namespace OutlookAI.Tests.TaskPane.Chat
                 Started = new TaskCompletionSource<bool>(),
             };
             var bridge = new ExportBridge(surface, new Policy(), s => { scripts.Add(s); return Task.CompletedTask; });
-            var callerThreadId = Thread.CurrentThread.ManagedThreadId;
+            int callerThreadId = -1;
+            Task<bool> handledTask = null;
 
-            var handledTask = bridge.HandleAsync("export_pdf", new JObject(
-                new JProperty("message_id", "msg_slow"),
-                new JProperty("filename_hint", "Report"),
-                new JProperty("content_markdown", "# Hello")), CancellationToken.None);
+            // Invoke HandleAsync from a dedicated non-ThreadPool thread so
+            // ThreadPool worker reuse after await cannot falsely match callerThreadId.
+            await Task.Factory.StartNew(() =>
+            {
+                callerThreadId = Thread.CurrentThread.ManagedThreadId;
+                handledTask = bridge.HandleAsync("export_pdf", new JObject(
+                    new JProperty("message_id", "msg_slow"),
+                    new JProperty("filename_hint", "Report"),
+                    new JProperty("content_markdown", "# Hello")), CancellationToken.None);
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             // The render has started but not finished: the caller must not
             // be blocked waiting for it.
@@ -69,6 +78,48 @@ namespace OutlookAI.Tests.TaskPane.Chat
             surface.Gate.TrySetResult(null);
             Assert.True(await handledTask);
             Assert.Contains(scripts, s => s.Contains("outlookai.onFileSaved") && s.Contains("msg_slow"));
+        }
+
+        [Fact]
+        public void ExportPdf_OnWinFormsSyncContext_StillRunsOffUiThread()
+        {
+            // Regression: await Task.Yield() posts back onto WindowsFormsSynchronizationContext,
+            // so synchronous pre-render work inside ExportPdfAsync still ran on the Outlook UI thread.
+            var scripts = new List<string>();
+            var surface = new Surface
+            {
+                Result = SavedResult(),
+                Started = new TaskCompletionSource<bool>(),
+            };
+            var bridge = new ExportBridge(surface, new Policy(), s => { scripts.Add(s); return Task.CompletedTask; });
+            int uiThreadId = -1;
+            bool handled = false;
+
+            Sta.Run(() =>
+            {
+                uiThreadId = Thread.CurrentThread.ManagedThreadId;
+                var prevCtx = SynchronizationContext.Current;
+                var winFormsCtx = new WindowsFormsSynchronizationContext();
+                SynchronizationContext.SetSynchronizationContext(winFormsCtx);
+                try
+                {
+                    var task = bridge.HandleAsync("export_pdf", new JObject(
+                        new JProperty("message_id", "msg_ui"),
+                        new JProperty("filename_hint", "Report"),
+                        new JProperty("content_markdown", "# Hello")), CancellationToken.None);
+                    Assert.True(task.Wait(TimeSpan.FromSeconds(5)));
+                    handled = task.Result;
+                }
+                finally
+                {
+                    SynchronizationContext.SetSynchronizationContext(prevCtx);
+                    winFormsCtx.Dispose();
+                }
+            });
+
+            Assert.True(handled);
+            Assert.NotEqual(uiThreadId, surface.ObservedThreadId);
+            Assert.Contains(scripts, s => s.Contains("outlookai.onFileSaved") && s.Contains("msg_ui"));
         }
 
         [Fact]
@@ -203,7 +254,7 @@ namespace OutlookAI.Tests.TaskPane.Chat
         [InlineData("InboxCopilot", "InboxCopilotController.cs")]
         public void MentionLookup_UsesPreloadedCache_NoLiveSearchPerKeystroke(string folder, string fileName)
         {
-            var source = File.ReadAllText(FindSourceFile("OutlookAI", "TaskPane", folder, fileName));
+            var source = File.ReadAllText(FindSourceFile("OutlookAI", "TaskPane", folder, fileName)).Replace("\r\n", "\n");
             var start = source.IndexOf("private void HandleSearchMails", StringComparison.Ordinal);
             Assert.True(start >= 0, fileName + " should have HandleSearchMails.");
             var end = source.IndexOf("private void PreloadMentionMails", start, StringComparison.Ordinal);
@@ -220,6 +271,7 @@ namespace OutlookAI.Tests.TaskPane.Chat
             var preloadStart = source.IndexOf("private void PreloadMentionMails", StringComparison.Ordinal);
             Assert.True(preloadStart >= 0, fileName + " should have PreloadMentionMails.");
             var preloadEnd = source.IndexOf("\n        }\n", preloadStart, StringComparison.Ordinal);
+            Assert.True(preloadEnd > preloadStart, fileName + " PreloadMentionMails closing brace not found.");
             var preload = source.Substring(preloadStart, preloadEnd - preloadStart);
             Assert.Contains("ListRecentInCurrentFolder(MentionMailCache.MaxPreloaded)", preload);
             Assert.DoesNotContain("surface.SearchMessages", preload);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -39,9 +40,20 @@ namespace OutlookAI.Tests.Services
 
         private static string ToolCallDelta(int index, string id, string name, string args)
         {
-            var idPart = id == null ? "" : "\"id\":\"" + id + "\",";
-            var fnPart = name == null ? "" : "\"name\":\"" + name + "\",";
-            return "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":" + index + "," + idPart + "\"type\":\"function\",\"function\":{" + fnPart + "\"arguments\":\"" + args + "\"}}]}}]}\n\n";
+            var fn = new JObject(new JProperty("arguments", args ?? ""));
+            if (name != null) fn.AddFirst(new JProperty("name", name));
+            var tc = new JObject(
+                new JProperty("index", index),
+                new JProperty("type", "function"),
+                new JProperty("function", fn));
+            if (id != null) tc.AddFirst(new JProperty("id", id));
+            var frame = new JObject(
+                new JProperty("choices", new JArray(
+                    new JObject(
+                        new JProperty("index", 0),
+                        new JProperty("delta", new JObject(
+                            new JProperty("tool_calls", new JArray(tc))))))));
+            return "data: " + frame.ToString(Newtonsoft.Json.Formatting.None) + "\n\n";
         }
 
         [Fact]
